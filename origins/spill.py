@@ -143,9 +143,10 @@ def regrow(old, cap: int, fill=0):
     tail = old.shape[1:]
     dtype = old.dtype
     m = _mapping(old)
-    if m is not None and not (old.flags.c_contiguous and old.nbytes == len(m)
+    if m is not None and not (old.flags.c_contiguous and old.nbytes == len(m) == os.fstat(m.fd).st_size
                               and old.ctypes.data == np.frombuffer(m, np.uint8, count=0).ctypes.data):
-        m = None                       # not the whole mapping (a part or a strided view, Codex recheck 045): copied
+        m = None                       # not the whole file (a part, a strided view, or an older mapping of a
+        # file grown since: Codex rechecks of review 045): copied
     if m is not None:
         row = int(np.prod(tail, dtype=np.int64)) * dtype.itemsize
         _reserve(m.fd, 0, cap * row)   # the whole length, every time: a retry after a failure reserves it all too

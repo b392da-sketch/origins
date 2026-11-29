@@ -103,3 +103,23 @@ All four remaining findings are confirmed on `a6ed7f9` with one script before ch
 **4. Widths.** They are checked as stored, as whole-number values of 10 or 12, before being narrowed.
 
 The 59 targeted spill, row and replay tests pass with the threshold at 4 KB. The all-event hashes are unchanged: planet 3, 20 years from year 9,910, `f9eb76a6d77265d1`; planet 4, 5 years from year 6,631, `c3e0b565819d60f0` (5,227,815 events, 4,178,611 people).
+
+## After Codex's second recheck (29 November 2026)
+
+Both edge cases are confirmed on `c40d605` with Codex's fixtures and fixed. The tests are in `tests/test_spill.py::Review045Recheck2`.
+
+| # | On `c40d605` | Now |
+|---|---|---|
+| 1 | Two rows appended before the trim: capacity 4,000 to 8,000; restored with 3,199 rows: 3,998 to 7,996 | 4,801 and 4,800 |
+| 2 | Regrowing the older mapping `a` with fill 0 showed 17, written through the newer `b` | 0; `b` unchanged |
+
+**1. A year's rows, then the trim.** The quarter rule could decay: each year's batch, appended before the trim, leaves the unused start a little short. So the rule for a full table is now:
+- **unused start at least an eighth of the rows kept:** the rows move down;
+- **then, if less than a quarter of the rows kept would be free:** the table grows to one and a half times the rows kept;
+- **otherwise:** the table doubles, as a log still growing should.
+
+That keeps a log at its cap within 1.5 times its rows plus a year's batch, whatever the batch sizes. The test runs 2,000 simulated years of 0–599 rows, each followed by a trim to 30,000, from a log restored with 29,000 rows. Its capacity stays inside that bound every year and the rows come out in order. A log that only grows still doubles to 8,192 at 5,000 rows.
+
+**2. An older mapping.** A mapped array grows in place only if its length is the file's current length, not only its own mapping's. An older mapping of a file grown since is copied and filled. The test checks the newer mapping is untouched.
+
+HASHES3

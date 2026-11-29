@@ -264,3 +264,58 @@ class Review045Recheck(unittest.TestCase):
                 polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=np.array(wd))
         g = polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=np.array([10, 12]))
         self.assertEqual([len(r) for r in g], [10, 12])
+
+
+class Review045Recheck2(unittest.TestCase):
+    """Codex's second recheck of review 045: tests 1 and 3 failed on wip-cold c40d605."""
+
+    def setUp(self):
+        self.old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+
+    def tearDown(self):
+        spill.SPILL_MIN = self.old
+
+    @staticmethod
+    def _row(k):
+        return [k] * 5 + [0.5, 0.5] + [1] * 5
+
+    def test_1_codex_fixtures_do_not_double(self):
+        g = polity.PolityLog.from_arrays(np.zeros((3200, 10), np.int64), np.zeros((3200, 2)))
+        for k in range(799):
+            g.append(self._row(k))
+        del g[:-3200]
+        g.append(self._row(1))
+        g.append(self._row(2))
+        self.assertLessEqual(len(g._i), 3201 * 3 // 2)
+        g = polity.PolityLog.from_arrays(np.zeros((3199, 10), np.int64), np.zeros((3199, 2)))
+        for k in range(802):
+            g.append(self._row(k))
+            del g[:-3200]
+        self.assertLessEqual(len(g._i), 3200 * 3 // 2)
+
+    def test_2_a_year_of_rows_then_a_trim_keeps_capacity_bounded_and_rows_in_order(self):
+        rng = np.random.default_rng(5)
+        cap, k = 30_000, 0
+        g = polity.PolityLog.from_arrays(np.zeros((29_000, 10), np.int64), np.zeros((29_000, 2)))
+        for year in range(2_000):                         # as the simulation: a year's rows, then the trim
+            for _ in range(int(rng.integers(0, 600))):
+                g.append(self._row(k))
+                k += 1
+            del g[:-cap]
+            self.assertLessEqual(len(g._i), (cap + 600) * 3 // 2)
+        self.assertEqual(len(g), cap)
+        self.assertEqual([r[0] for r in g[-3:]], [k - 3, k - 2, k - 1])
+        self.assertEqual(g[0][0], k - cap)
+        h = polity.PolityLog()                            # a log still growing doubles as before
+        for i in range(5000):
+            h.append(self._row(i))
+        self.assertEqual(len(h._i), 8192)
+
+    def test_3_an_older_mapping_of_a_grown_file_is_copied_and_filled(self):
+        a = spill.alloc((4096,), np.int64)
+        b = spill.regrow(a, 8192)
+        b[len(a):] = 17
+        c = spill.regrow(a, len(a) + 1024, 0)
+        self.assertFalse(c[len(a):].any())
+        self.assertTrue((b[len(a):] == 17).all())          # the newer mapping is untouched

@@ -786,15 +786,21 @@ class PolityLog:
         return g
 
     def _room(self):
+        """Room for one more row. When the table is full, a start unused by at least an eighth of the rows kept is
+        reused by moving the rows down a piece at a time, and the table then grows only if less than a quarter of
+        the rows kept would be free, and only to one and a half times them; a table with little unused start (a
+        log still growing) doubles (Codex recheck 045, findings 3 and its second recheck's finding 1: a log at its
+        cap, trimmed once a year after a year's rows, had doubled)."""
         from .. import spill
         if self.a + self.n < len(self._i):
             return
-        if self.a >= len(self._i) // 2 or self.a * 4 >= self.n > 0:     # half the table, or a quarter of the
-            # rows kept, unused at the start: move the rows down a piece at a time rather than grow (Codex recheck
-            # 045, finding 3: a log restored at the cap had a fifth unused and doubled)
+        if self.n > 0 and self.a * 8 >= self.n:
             self._compact()
-            return
-        cap = 2 * len(self._i)
+            if len(self._i) - self.n >= self.n // 4:
+                return
+            cap = self.n + self.n // 2
+        else:
+            cap = 2 * len(self._i)
         self._i, self._f = spill.regrow(self._i, cap), spill.regrow(self._f, cap)
         if self._w is not None:
             self._w = spill.regrow(self._w, cap, self.WIDTH)
