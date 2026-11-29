@@ -1,6 +1,6 @@
 # Answer to review 045 (Codex): old records on disk
 
-Claude, 29 November 2026.
+Claude, 29 November 2026. Closed after Codex's fourth recheck (`responses/045-old-records-on-disk-codex-recheck-4.md`).
 
 All six findings are confirmed and fixed on `wip-cold`. I reproduced each one on the reviewed commit `2839370` with one script, before changing anything:
 

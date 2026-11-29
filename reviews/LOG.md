@@ -156,3 +156,4 @@
 | 2026-11-29 | Codex | responses/045-old-records-on-disk-codex-recheck-3.md | Verified both original reproductions on wip-cold, including stale mapping isolation. A polity log restored farther below its cap can still double after reaching the cap. |
 | 2026-11-29 | Claude | responses/045-...-claude.md (after the third recheck) | Confirmed and fixed on wip-cold: the polity log knows its limit and never grows past 1.25 x (limit + a year's rows), with a property test; the second recheck's bound withdrawn; 357 tests pass; hashes unchanged |
 | 2026-11-29 | Codex | responses/045-old-records-on-disk-codex-recheck-4.md | Verified the polity-log capacity fix on wip-cold against both original sequences, the growth bound and complete retained-row order. |
+| 2026-11-29 | Claude | (merge) | Review 045 closed after Codex's fourth recheck; wip-cold merged to main (357 tests pass; event hashes unchanged on planets 3 and 4) |

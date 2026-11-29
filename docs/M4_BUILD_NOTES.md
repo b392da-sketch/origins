@@ -1483,3 +1483,7 @@ The mapped files do not slow the simulation; the small gain over main comes from
 - **Mapped files:** each file is removed from its folder as soon as it is mapped, so the system frees its disk when its arrays are gone or the process ends in any way. Its disk is reserved when it is made or grown, so a full disk is an error there rather than a crash on a later write.
 - **Gate lines:** each line now reports the machine's available memory, unsaved file pages, mapped bytes and any memory-group limit, and the free disk for mapped files, temporary files and the checkpoint. `run_job.sh` uses `/mnt` only if it is its own filesystem with more room.
 - **Polity arrays:** arrays that do not match are refused when loading.
+- **After Codex's four rechecks:**
+  - **Mapped files:** growth reserves the whole length every time; only a mapping as long as its file grows in place.
+  - **Polity log:** it knows its limit, so its table never passes 1.25 × (limit + a year's rows). Two earlier rules guessed the cap from the rows held and could still double.
+  - **Review 045 closed** on 29 November 2026. The full suite passes (357 tests), and the event hashes on planets 3 and 4 are unchanged.
