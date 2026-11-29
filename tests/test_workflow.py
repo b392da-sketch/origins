@@ -18,7 +18,7 @@ class CheckpointChain(unittest.TestCase):
             up = re.findall(r"upload-artifact@v4[^\n]*\n(?:.*\n){0,6}?\s+name: (ckpt\d*)-", j)
             if up or down:
                 chain.append((down[0] if down else None, up[0] if up else None))
-        self.assertGreaterEqual(len(chain), 10)
+        self.assertGreaterEqual(len(chain), 15)       # 15 stages for planet 4 (Ben, 29 November 2026)
         for (_, prev_up), (down, _) in zip(chain, chain[1:]):
             self.assertEqual(down, prev_up)
         names = [u for _, u in chain]
