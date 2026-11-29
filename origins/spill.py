@@ -5,21 +5,29 @@ several gigabytes, nearly all of it old rows that are rarely read again. An arra
 temporary folder and is mapped into memory: NumPy reads and writes it exactly as an ordinary array, with the same
 bits, but the operating system keeps only the pages in use in memory and writes the rest back to the file.
 
+Each file is removed from its folder as soon as it is mapped (Codex review 045, finding 4): the mapping and an open
+handle keep it alive, and the system frees its disk when the last array over it is gone, or when the process ends
+in any way. Its disk is reserved when it is made or grown (finding 5), so a full disk is an error at that point,
+not a crash on a later write into the mapping.
+
 Small arrays (under SPILL_MIN bytes) stay ordinary arrays. ORIGINS_SPILL=0 turns this off; ORIGINS_SPILL_DIR names
-the folder (the system's temporary folder otherwise). The folder is removed when the process ends.
+the folder (the system's temporary folder otherwise).
 """
 from __future__ import annotations
 
 import atexit
+import mmap
 import os
 import shutil
 import tempfile
+import weakref
 
 import numpy as np
 
 SPILL_MIN = int(os.environ.get("ORIGINS_SPILL_MIN", 32 * 2 ** 20))   # (tests set it small)
 _DIR = None
 _COUNT = [0]
+_LIVE = [0, 0]                       # mapped files open now, and their bytes (for gate lines)
 
 
 def on() -> bool:
@@ -34,29 +42,73 @@ def _dir() -> str:
     return _DIR
 
 
-def _mapped(path, shape, dtype, mode):
-    """A plain ndarray over the mapped file: np.memmap's own methods run in Python on every view and every
-    result, which slowed the simulation by about a fifth; the plain array keeps the mapping alive through .base."""
-    return np.memmap(path, dtype=dtype, mode=mode, shape=shape).view(np.ndarray)
+def folder() -> str:
+    """Where mapped files go (made if need be)."""
+    return _dir()
+
+
+class _Map(mmap.mmap):
+    """A mapping that holds its own handle on its (already removed) file, so the file can be grown."""
+
+
+def _close(fd, nbytes):
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    _LIVE[0] -= 1
+    _LIVE[1] -= nbytes
+
+
+def _reserve(fd, start, length):
+    """Disk for these bytes now, so a later write cannot fail inside the mapping."""
+    if length <= 0:
+        return
+    try:
+        os.posix_fallocate(fd, start, length)
+    except AttributeError:                               # (systems without it: the file stays sparse)
+        pass
+
+
+def _map(fd, shape, dtype):
+    nbytes = int(np.prod(shape, dtype=np.int64)) * dtype.itemsize
+    m = _Map(fd, nbytes)
+    own = os.dup(fd)
+    m.fd = own
+    _LIVE[0] += 1
+    _LIVE[1] += nbytes
+    weakref.finalize(m, _close, own, nbytes)
+    return np.ndarray(shape, dtype=dtype, buffer=m)
 
 
 def _mapping(a):
     b = a
     while b is not None:
-        if isinstance(b, np.memmap):
+        if isinstance(b, _Map):
             return b
         b = getattr(b, "base", None)
+        if isinstance(b, memoryview):
+            b = b.obj
     return None
 
 
 def is_spilled(a) -> bool:
-    m = _mapping(a) if isinstance(a, np.ndarray) else None
-    return m is not None and getattr(m, "filename", None) is not None and \
-        os.path.dirname(str(m.filename)) == (_DIR or "")
+    return isinstance(a, np.ndarray) and _mapping(a) is not None
 
 
-def filename(a) -> str:
-    return str(_mapping(a).filename)
+def same_file(a, b) -> bool:
+    ma, mb = _mapping(a), _mapping(b)
+    return ma is not None and mb is not None and os.path.samestat(os.fstat(ma.fd), os.fstat(mb.fd))
+
+
+def reserved_bytes(a) -> int:
+    """Disk held by the file under a mapped array."""
+    return os.fstat(_mapping(a).fd).st_blocks * 512
+
+
+def live() -> tuple[int, int]:
+    """(mapped files open, their bytes)."""
+    return _LIVE[0], _LIVE[1]
 
 
 def alloc(shape, dtype, fill=0):
@@ -68,9 +120,14 @@ def alloc(shape, dtype, fill=0):
         return np.full(shape, fill, dtype=dtype)
     _COUNT[0] += 1
     path = os.path.join(_dir(), f"a{_COUNT[0]}.bin")
-    with open(path, "wb") as f:
-        f.truncate(nbytes)                       # the new space reads as zeros
-    a = _mapped(path, shape, dtype, "r+")
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.unlink(path)                                  # the open handle keeps it; nothing is left behind
+        os.ftruncate(fd, nbytes)                         # the new space reads as zeros
+        _reserve(fd, 0, nbytes)
+        a = _map(fd, shape, dtype)
+    finally:
+        os.close(fd)
     if fill != 0:
         a[...] = fill
     return a
@@ -85,13 +142,16 @@ def regrow(old, cap: int, fill=0):
         return old
     tail = old.shape[1:]
     dtype = old.dtype
-    if is_spilled(old):
-        path = filename(old)
-        _mapping(old).flush()
+    m = _mapping(old)
+    if m is not None and old.ctypes.data != np.frombuffer(m, np.uint8, count=0).ctypes.data:
+        m = None                                         # a view that does not start the file: copied instead
+    if m is not None:
         row = int(np.prod(tail, dtype=np.int64)) * dtype.itemsize
-        with open(path, "r+b") as f:
-            f.truncate(cap * row)
-        a = _mapped(path, (cap,) + tail, dtype, "r+")
+        size = os.fstat(m.fd).st_size
+        if cap * row > size:
+            os.ftruncate(m.fd, cap * row)
+            _reserve(m.fd, size, cap * row - size)
+        a = _map(m.fd, (cap,) + tail, dtype)             # the same file: the old rows are already there
         if fill != 0:
             a[n:] = fill
         return a

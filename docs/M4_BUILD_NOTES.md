@@ -1475,3 +1475,11 @@ On that trend a planet-4 history would have passed the runner's 16 GB before yea
 | Speed, 5 years from year 6,631 | 44.1 s a year | about 40 s a year (40.9 with mapping turned off) |
 
 The mapped files do not slow the simulation; the small gain over main comes from saving and the polity log, not the mapping. The earlier 34 s a year in this container was noise from other work running at the same time.
+
+**After Codex review 045** (`reviews/responses/045-old-records-on-disk-claude.md`; all six findings confirmed on `2839370` and fixed):
+- **Older rows:** polity rows from before conquest keep their 10 values (a width column, saved only when needed).
+- **Restoring people:** people are restored one column at a time, not from a dictionary of every decoded column.
+- **Trimming:** dropping the oldest polity rows moves the table's start; the rows are moved down only when half the table is unused.
+- **Mapped files:** each file is removed from its folder as soon as it is mapped, so the system frees its disk when its arrays are gone or the process ends in any way. Its disk is reserved when it is made or grown, so a full disk is an error there rather than a crash on a later write.
+- **Gate lines:** each line now reports the machine's available memory, unsaved file pages, mapped bytes and any memory-group limit, and the free disk for mapped files, temporary files and the checkpoint. `run_job.sh` uses `/mnt` only if it is its own filesystem with more room.
+- **Polity arrays:** arrays that do not match are refused when loading.

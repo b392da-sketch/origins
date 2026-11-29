@@ -26,7 +26,7 @@ class Spill(unittest.TestCase):
         self.assertTrue((a == -1).all())
         a[:] = np.arange(3000, dtype=np.int32).reshape(1000, 3)
         b = spill.regrow(a, 4000, -1)
-        self.assertEqual(spill.filename(b), spill.filename(a))  # the same file, grown
+        self.assertTrue(spill.same_file(b, a))                  # the same file, grown
         self.assertIs(type(b), np.ndarray)                      # a plain array (np.memmap's methods are slow)
         self.assertTrue((b[:1000] == np.arange(3000).reshape(1000, 3)).all())
         self.assertTrue((b[1000:] == -1).all())
@@ -95,3 +95,118 @@ class PolityLogTable(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review045(unittest.TestCase):
+    """Codex review 045: each test failed on wip-cold 2839370."""
+
+    def setUp(self):
+        self.old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+
+    def tearDown(self):
+        spill.SPILL_MIN = self.old
+
+    def test_1_ten_value_rows_from_before_conquest_load_and_keep_their_width(self):
+        rows = [[100, 3, 4, 250, 2, 1.25, 3.5, 5, 2, 812], [110, 3, 5, 260, 2, 0.75, 3.25, 5, 2, 812, 1, 0]]
+        w = World.new(1, 1, generate(1))
+        polity.from_json(w, {"polity_log": rows})
+        self.assertEqual(list(w.polity_log), rows)
+        self.assertEqual(w.polity_log[0], rows[0])
+        w2 = persist.from_bytes(persist.to_bytes(w), w.planet)       # and through a save, as arrays
+        self.assertEqual(list(w2.polity_log), rows)
+        self.assertEqual(persist.digest(w), persist.digest(w2))
+        del w2.polity_log[:1]
+        self.assertEqual(list(w2.polity_log), rows[1:])
+
+    def test_2_people_are_restored_one_column_at_a_time(self):
+        import weakref
+        from origins.state import People
+        w = World.new(1, 1, generate(1))
+        engine.step(w, 4 * 20)
+        data = persist.to_bytes(w)
+        live, seen = [], []
+        get, make = persist._LazyArrays.__getitem__, People.from_arrays.__func__
+
+        def counting_get(self_, k):
+            a = get(self_, k)
+            if k.startswith("p_"):
+                live.append(weakref.ref(a))
+            return a
+
+        def counting_make(cls, d):
+            p = make(cls, d)
+            seen.append(sum(r() is not None for r in live))
+            return p
+        persist._LazyArrays.__getitem__ = counting_get
+        People.from_arrays = classmethod(counting_make)
+        try:
+            persist.from_bytes(data, w.planet)
+        finally:
+            persist._LazyArrays.__getitem__ = get
+            People.from_arrays = classmethod(make)
+        self.assertGreater(len(live), 10)
+        self.assertLessEqual(seen[0], 1)                 # (29 of 29 before)
+
+    def test_3_dropping_the_oldest_rows_copies_nothing(self):
+        import tracemalloc
+        n = 300_005
+        g = polity.PolityLog.from_arrays(np.tile(np.arange(10), (n, 1)), np.tile([1.25, 3.5], (n, 1)))
+        tracemalloc.start()
+        del g[:-300_000]
+        del g[:-400_000]                                  # below the cap: nothing to do
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(peak, 100_000)                    # (29 MB before)
+        self.assertEqual(len(g), 300_000)
+        for k in range(1_000_000):                        # the unused start is reused, rows kept in order
+            g.append([k, 1, 2, 3, 4, 0.5, 0.25, 7, 8, 9, 10, 11])
+            if k % 100_000 == 0:
+                del g[:-300_000]
+        del g[:-300_000]
+        self.assertEqual(len(g), 300_000)
+        self.assertEqual(g[0][0], 700_000)
+        self.assertEqual(g[-1][0], 999_999)
+        self.assertLessEqual(len(g._i), 2 * 400_000)
+
+    def test_4_mapped_files_are_gone_with_their_arrays_and_with_the_process(self):
+        import gc
+        import os
+        import signal
+        import subprocess
+        import sys
+        a = spill.alloc((10_000,), np.int64)
+        self.assertTrue(spill.is_spilled(a))
+        self.assertEqual(os.listdir(spill.folder()), [])  # removed from the folder as soon as it is mapped
+        n0 = spill.live()[0]
+        b = spill.regrow(a, 40_000)
+        del a, b
+        gc.collect()
+        self.assertEqual(spill.live()[0], n0 - 1)          # its handle closed: the system frees the disk
+        code = ("import os,signal,numpy as np\nfrom origins import spill\nspill.SPILL_MIN=4096\n"
+                "a=spill.alloc((10000,),np.int64); a[:]=1\nprint(spill.folder(),flush=True)\n"
+                "os.kill(os.getpid(),signal.SIGTERM)")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.assertEqual(r.returncode, -signal.SIGTERM)
+        d = r.stdout.strip()
+        self.assertEqual(os.listdir(d) if os.path.isdir(d) else [], [])
+
+    def test_5_a_mapped_array_holds_its_disk_from_the_start(self):
+        a = spill.alloc((1 << 18,), np.int64)
+        self.assertGreaterEqual(spill.reserved_bytes(a), a.nbytes)      # (0 before: a sparse file)
+        b = spill.regrow(a, 1 << 19)
+        self.assertGreaterEqual(spill.reserved_bytes(b), b.nbytes)
+        from gates import g4
+        line = g4._mem_line()
+        for part in ("anon", "available", "dirty", "mapped"):
+            self.assertIn(part, line)
+        self.assertIn("mapped", g4._disk_free("/tmp"))
+
+    def test_6_polity_arrays_that_do_not_match_are_refused(self):
+        with self.assertRaises(ValueError):
+            polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.array([[1.25, 2.5]]))
+        with self.assertRaises(ValueError):
+            polity.PolityLog.from_arrays(np.zeros((2, 9), np.int64), np.zeros((2, 2)))
+        with self.assertRaises(ValueError):
+            polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=[12])
