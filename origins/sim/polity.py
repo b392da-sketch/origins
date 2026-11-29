@@ -644,7 +644,7 @@ def yearly(w):
                                          f"followed one by one from now; their earlier lives were not recorded"}])
                 p.leader, _ = _successor(w, seat, -1, 2)
                 p.led_since = w.t
-    del w.polity_log[:-3_000_000]    # whole histories (until 12 Nov 2026 only the last 40,000 rows)
+    del w.polity_log[:-PolityLog.LIMIT]    # whole histories (until 12 Nov 2026 only the last 40,000 rows)
 
 
 def _flight(w, rng, by_polity, size_of):
@@ -748,6 +748,7 @@ class PolityLog:
     table's start rather than copying the rest (finding 3); the space is reused when half the table is unused."""
     WIDTH = 12
     WIDTHS = (10, 12)
+    LIMIT = 3_000_000                             # the rows `yearly` keeps (whole histories since 12 Nov 2026)
     FLOATS = (5, 6)                               # load and capacity
     INTS = (0, 1, 2, 3, 4, 7, 8, 9, 10, 11)        # the rest: whole numbers
 
@@ -758,6 +759,7 @@ class PolityLog:
         self._w = None                            # row widths, only once a short row has been seen
         self.a = 0                                # the first row in use
         self.n = 0
+        self.limit = self.LIMIT
         for r in rows:
             self.append(r)
 
@@ -786,21 +788,21 @@ class PolityLog:
         return g
 
     def _room(self):
-        """Room for one more row. When the table is full, a start unused by at least an eighth of the rows kept is
-        reused by moving the rows down a piece at a time, and the table then grows only if less than a quarter of
-        the rows kept would be free, and only to one and a half times them; a table with little unused start (a
-        log still growing) doubles (Codex recheck 045, findings 3 and its second recheck's finding 1: a log at its
-        cap, trimmed once a year after a year's rows, had doubled)."""
+        """Room for one more row. When the table is full:
+        - an unused start of at least an eighth of the rows kept is reused, the rows moved down a piece at a time;
+        - otherwise the table grows: doubling while it is small, but never past 1.25 times the larger of the log's
+          limit (`limit`, the rows `yearly` keeps) and the rows it holds now.
+        Rows are only kept up to the limit plus one year's rows, so the table never holds more than 1.25 times
+        (limit + the largest year's rows), whatever order rows were restored, appended and trimmed in (Codex
+        review 045 and its rechecks: rules that guessed the cap from the rows held could still double)."""
         from .. import spill
         if self.a + self.n < len(self._i):
             return
         if self.n > 0 and self.a * 8 >= self.n:
             self._compact()
-            if len(self._i) - self.n >= self.n // 4:
-                return
-            cap = self.n + self.n // 2
-        else:
-            cap = 2 * len(self._i)
+            return
+        cap = len(self._i)
+        cap = max(cap + 1, min(2 * cap, max(self.limit + self.limit // 4, self.n + self.n // 4)))
         self._i, self._f = spill.regrow(self._i, cap), spill.regrow(self._f, cap)
         if self._w is not None:
             self._w = spill.regrow(self._w, cap, self.WIDTH)

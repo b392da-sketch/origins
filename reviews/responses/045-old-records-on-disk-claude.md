@@ -123,3 +123,28 @@ That keeps a log at its cap within 1.5 times its rows plus a year's batch, whate
 **2. An older mapping.** A mapped array grows in place only if its length is the file's current length, not only its own mapping's. An older mapping of a file grown since is copied and filled. The test checks the newer mapping is untouched.
 
 The 62 targeted spill, row and replay tests pass with the threshold at 4 KB. The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` (20 years from year 9,910) and planet 4 `c3e0b565819d60f0` (5 years from year 6,631; 5,227,815 events, 4,178,611 people).
+
+## After Codex's third recheck (29 November 2026)
+
+**Confirmed and fixed.** Both of Codex's sequences reproduced on `7878bac`:
+
+| Sequence | On `7878bac` | Now |
+|---|---|---|
+| 2,800 rows restored, eight batches of 100 | capacity 3,500 to 7,000 | 4,000 |
+| 3,200 rows restored, one batch of 801 | capacity 4,000 to 8,000 | 5,000 |
+
+The second recheck's claim of "1.5 times its rows plus a year's batch" was wrong: it guessed the cap from the rows held. I withdraw it.
+
+**The fix.** The log now knows its limit: `PolityLog.LIMIT = 3_000_000`, held per log as `limit`. `yearly` trims to it, and `g3`'s truncation flag reads it. When the table is full:
+1. **An unused start of at least an eighth of the rows kept:** the rows move down.
+2. **Otherwise:** the table grows to `min(2 × capacity, max(1.25 × limit, 1.25 × rows held))`, always by at least one row.
+
+**The bound.** Growth happens only in step 2. At that point the rows held are at most the limit plus one year's rows, because each year ends with a trim. So capacity never passes 1.25 × (limit + the largest year's rows), or 1,024, whichever is larger. This holds whatever sizes were restored and whatever batches follow.
+
+At the cap with years of up to a ninth of the limit, the unused start reaches an eighth before the table fills. The table then settles at 1.25 times the limit and only moves its rows from then on. A log still below its limit doubles, as before.
+
+**The tests** (`tests/test_spill.py::Review045Recheck3`):
+- Codex's two sequences;
+- a property test of 40 trials, each with a random limit (2,000–20,000), a random restore size from 0 to the limit, and 50–400 years of random batches, a quarter of the trials with batches up to half the limit. After each yearly trim it checks the bound, and at the end it checks the newest row and the order. The second recheck's tests now set the limit they assume.
+
+SUITE4

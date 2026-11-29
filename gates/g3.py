@@ -88,12 +88,13 @@ def kept_polities(w, pl, rng) -> set:
 
 def finish(w, ws, rs, seconds, pr, institutions, write=True):
     from origins import explain, params
+    from origins.sim import polity
     rec = g2.finish(w, ws, rs, seconds, pr, params.STORAGE, write=False)
     rec["institutions"] = institutions
     rec["after_first"] = after_first()
     pl = w.polity_log
     # the polity log keeps its newest 3,000,000 rows (polity.yearly): say how far back it reaches (Codex review 037)
-    rec["polity_log_coverage"] = {"rows": len(pl), "truncated": len(pl) >= 3_000_000,
+    rec["polity_log_coverage"] = {"rows": len(pl), "truncated": len(pl) >= polity.PolityLog.LIMIT,
                                   "from_year": int(pl[0][0]) if pl else None}
     rng = np.random.default_rng([ws, rs, 11])
     keep = kept_polities(w, pl, rng)                        # whole polity histories: sample polities, not rows

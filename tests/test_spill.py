@@ -280,15 +280,21 @@ class Review045Recheck2(unittest.TestCase):
     def _row(k):
         return [k] * 5 + [0.5, 0.5] + [1] * 5
 
+    @staticmethod
+    def _restored(n, limit):
+        g = polity.PolityLog.from_arrays(np.zeros((n, 10), np.int64), np.zeros((n, 2)))
+        g.limit = limit
+        return g
+
     def test_1_codex_fixtures_do_not_double(self):
-        g = polity.PolityLog.from_arrays(np.zeros((3200, 10), np.int64), np.zeros((3200, 2)))
+        g = self._restored(3200, 3200)
         for k in range(799):
             g.append(self._row(k))
         del g[:-3200]
         g.append(self._row(1))
         g.append(self._row(2))
         self.assertLessEqual(len(g._i), 3201 * 3 // 2)
-        g = polity.PolityLog.from_arrays(np.zeros((3199, 10), np.int64), np.zeros((3199, 2)))
+        g = self._restored(3199, 3200)
         for k in range(802):
             g.append(self._row(k))
             del g[:-3200]
@@ -297,7 +303,7 @@ class Review045Recheck2(unittest.TestCase):
     def test_2_a_year_of_rows_then_a_trim_keeps_capacity_bounded_and_rows_in_order(self):
         rng = np.random.default_rng(5)
         cap, k = 30_000, 0
-        g = polity.PolityLog.from_arrays(np.zeros((29_000, 10), np.int64), np.zeros((29_000, 2)))
+        g = self._restored(29_000, cap)
         for year in range(2_000):                         # as the simulation: a year's rows, then the trim
             for _ in range(int(rng.integers(0, 600))):
                 g.append(self._row(k))
@@ -319,3 +325,52 @@ class Review045Recheck2(unittest.TestCase):
         c = spill.regrow(a, len(a) + 1024, 0)
         self.assertFalse(c[len(a):].any())
         self.assertTrue((b[len(a):] == 17).all())          # the newer mapping is untouched
+
+
+class Review045Recheck3(unittest.TestCase):
+    """Codex's third recheck of review 045: test 1 failed on wip-cold 7878bac."""
+
+    def setUp(self):
+        self.old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+
+    def tearDown(self):
+        spill.SPILL_MIN = self.old
+
+    @staticmethod
+    def _restored(n, limit):
+        g = polity.PolityLog.from_arrays(np.zeros((n, 10), np.int64), np.zeros((n, 2)))
+        g.limit = limit
+        return g
+
+    def test_1_codex_fixtures(self):
+        g = self._restored(2800, 3200)
+        for _ in range(8):
+            for k in range(100):
+                g.append(Review045Recheck2._row(k))
+            del g[:-3200]
+        self.assertLessEqual(len(g._i), 4000)            # (7,000 before)
+        g = self._restored(3200, 3200)
+        for k in range(801):
+            g.append(Review045Recheck2._row(k))
+        del g[:-3200]
+        self.assertLessEqual(len(g._i), 5000)            # (8,000 before)
+
+    def test_2_capacity_never_passes_a_quarter_above_the_limit_and_a_year(self):
+        """Any restore size, any batches: capacity <= 1.25 x (limit + largest batch) (and the floor of 1,024)."""
+        rng = np.random.default_rng(11)
+        for trial in range(40):
+            limit = int(rng.integers(2_000, 20_000))
+            g = self._restored(int(rng.integers(0, limit + 1)), limit)
+            top, k, ref = 0, 0, None
+            for year in range(int(rng.integers(50, 400))):
+                b = int(rng.integers(0, limit // (2 if trial % 4 == 0 else 20)))
+                top = max(top, b)
+                for _ in range(b):
+                    g.append(Review045Recheck2._row(k))
+                    k += 1
+                del g[:-limit]
+                self.assertLessEqual(len(g._i), max(1024, (limit + top) * 5 // 4 + 1), (trial, year))
+            if len(g) and k:
+                self.assertEqual(g[-1][0], k - 1)
+                self.assertEqual(g[0][0], max(k - len(g), g[0][0]))
