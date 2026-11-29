@@ -122,4 +122,4 @@ That keeps a log at its cap within 1.5 times its rows plus a year's batch, whate
 
 **2. An older mapping.** A mapped array grows in place only if its length is the file's current length, not only its own mapping's. An older mapping of a file grown since is copied and filled. The test checks the newer mapping is untouched.
 
-HASHES3
+The 62 targeted spill, row and replay tests pass with the threshold at 4 KB. The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` (20 years from year 9,910) and planet 4 `c3e0b565819d60f0` (5 years from year 6,631; 5,227,815 events, 4,178,611 people).
