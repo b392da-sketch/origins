@@ -82,3 +82,24 @@ Taken as the order for later work if pilot 7 shows memory still rising:
 4. Python history metadata.
 
 For the final record I will measure the peak of `g3.record` and its `json.dumps` on pilot 7's last checkpoint before the gate runs. Pilot 7's year lines (from stage 2, on the code before these changes) give anon and disk; the next pilot on this code will give the fuller lines.
+
+## After Codex's recheck (29 November 2026)
+
+All four remaining findings are confirmed on `a6ed7f9` with one script before changing anything, and fixed. The tests are in `tests/test_spill.py::Review045Recheck`.
+
+| # | On `a6ed7f9` | Now |
+|---|---|---|
+| 1 | Retry after a failed reservation: no reservation call, 8 of 16 MiB reserved | One call, 16 of 16 MiB |
+| 2 | Growing `a[:3]` showed the file's next rows `[[6, 7], [8, 9], [10, 11]]`; a strided view lost its rows | Both are copied and filled |
+| 3 | A log restored with 3,200 rows grew from 4,000 to 8,000 rows of capacity | Stays at 4,000 |
+| 4 | Widths `[10, 266]` and `[12, 10.5]` accepted, read back as 10 values | Both refused |
+
+**1. Reservation on retry.** `regrow` reserves the whole new length every time. Reserving blocks already held costs nothing, so a retry after a failure reserves everything still missing. `posix_fallocate` extends the file itself, so the separate `ftruncate` is gone where it is available.
+
+**2. Views.** A mapped array grows in place only if it is the whole mapping: contiguous, starting at the mapping's first byte, and its full length. A prefix or a strided view is copied and filled, as for an ordinary array.
+
+**3. Capacity after restore.** When the log is full, it moves its rows down if the unused start is half the table or a quarter of the rows kept. Otherwise it doubles. At the cap of 3 million rows that means one move of the kept rows for every 750,000 rows appended, with capacity staying at 1.25 times the rows kept. The test appends 5,000 rows to the restored 3,200-row log with a trim after each, and the capacity does not change.
+
+**4. Widths.** They are checked as stored, as whole-number values of 10 or 12, before being narrowed.
+
+The targeted tests pass with the threshold at 4 KB. HASHES2

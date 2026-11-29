@@ -770,9 +770,10 @@ class PolityLog:
                 floats.shape[1] != len(cls.FLOATS) or len(floats) != n:
             raise ValueError(f"polity log arrays do not match: {ints.shape} whole numbers, {floats.shape} loads")
         if widths is not None:
-            widths = np.asarray(widths, dtype=np.int8)
-            if widths.shape != (n,) or not np.isin(widths, cls.WIDTHS).all():
+            widths = np.asarray(widths)              # checked before narrowing (Codex recheck 045, finding 4)
+            if widths.shape != (n,) or widths.dtype.kind not in "iu" or not np.isin(widths, cls.WIDTHS).all():
                 raise ValueError(f"polity log widths do not match its {n} rows")
+            widths = widths.astype(np.int8)
         g = cls()
         cap = max(1024, n + n // 4)
         g._i = spill.alloc((cap, len(cls.INTS)), np.int64)
@@ -788,7 +789,9 @@ class PolityLog:
         from .. import spill
         if self.a + self.n < len(self._i):
             return
-        if self.a >= len(self._i) // 2:           # half the table unused: move the rows down, a piece at a time
+        if self.a >= len(self._i) // 2 or self.a * 4 >= self.n > 0:     # half the table, or a quarter of the
+            # rows kept, unused at the start: move the rows down a piece at a time rather than grow (Codex recheck
+            # 045, finding 3: a log restored at the cap had a fifth unused and doubled)
             self._compact()
             return
         cap = 2 * len(self._i)

@@ -210,3 +210,57 @@ class Review045(unittest.TestCase):
             polity.PolityLog.from_arrays(np.zeros((2, 9), np.int64), np.zeros((2, 2)))
         with self.assertRaises(ValueError):
             polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=[12])
+
+
+class Review045Recheck(unittest.TestCase):
+    """Codex's recheck of review 045: each test failed on wip-cold a6ed7f9."""
+
+    def setUp(self):
+        self.old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+
+    def tearDown(self):
+        spill.SPILL_MIN = self.old
+
+    def test_1_growing_again_after_a_failed_reservation_reserves_the_whole_array(self):
+        import errno
+        a = spill.alloc((1 << 18,), np.int64)
+        real = spill._reserve
+
+        def full(*_):
+            raise OSError(errno.ENOSPC, "no space")
+        spill._reserve = full
+        try:
+            with self.assertRaises(OSError):
+                spill.regrow(a, 1 << 19)
+        finally:
+            spill._reserve = real
+        b = spill.regrow(a, 1 << 19)
+        self.assertGreaterEqual(spill.reserved_bytes(b), b.nbytes)
+
+    def test_2_a_part_or_strided_view_of_a_mapping_is_copied_and_filled(self):
+        a = spill.alloc((4096, 2), np.int64)
+        a[:] = np.arange(8192).reshape(4096, 2)
+        c = spill.regrow(a[:3], 6, 0)
+        self.assertEqual(c[:3].tolist(), a[:3].tolist())
+        self.assertEqual(c[3:].tolist(), [[0, 0]] * 3)
+        v = a[::2]
+        d = spill.regrow(v, len(v) + 3, -1)
+        self.assertTrue((d[:len(v)] == v).all() and (d[len(v):] == -1).all())
+
+    def test_3_a_log_restored_at_its_cap_does_not_double(self):
+        g = polity.PolityLog.from_arrays(np.zeros((3200, 10), np.int64), np.zeros((3200, 2)))
+        cap = len(g._i)
+        for k in range(5000):
+            g.append([k] * 5 + [0.5, 0.5] + [1] * 5)
+            del g[:-3200]
+        self.assertEqual(len(g._i), cap)
+        self.assertEqual(g[-1][0], 4999)
+        self.assertEqual(g[0][0], 4999 - 3199)
+
+    def test_4_widths_are_checked_before_they_are_narrowed(self):
+        for wd in ([10, 266], [12, 10.5]):
+            with self.assertRaises(ValueError):
+                polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=np.array(wd))
+        g = polity.PolityLog.from_arrays(np.zeros((2, 10), np.int64), np.zeros((2, 2)), widths=np.array([10, 12]))
+        self.assertEqual([len(r) for r in g], [10, 12])

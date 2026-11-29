@@ -61,13 +61,14 @@ def _close(fd, nbytes):
 
 
 def _reserve(fd, start, length):
-    """Disk for these bytes now, so a later write cannot fail inside the mapping."""
+    """Disk for these bytes now, so a later write cannot fail inside the mapping (the file is extended to cover
+    them). Bytes already reserved cost nothing to reserve again."""
     if length <= 0:
         return
-    try:
+    if hasattr(os, "posix_fallocate"):
         os.posix_fallocate(fd, start, length)
-    except AttributeError:                               # (systems without it: the file stays sparse)
-        pass
+    elif os.fstat(fd).st_size < start + length:          # (systems without it: the file stays sparse)
+        os.ftruncate(fd, start + length)
 
 
 def _map(fd, shape, dtype):
@@ -123,8 +124,7 @@ def alloc(shape, dtype, fill=0):
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.unlink(path)                                  # the open handle keeps it; nothing is left behind
-        os.ftruncate(fd, nbytes)                         # the new space reads as zeros
-        _reserve(fd, 0, nbytes)
+        _reserve(fd, 0, nbytes)                          # the new space reads as zeros
         a = _map(fd, shape, dtype)
     finally:
         os.close(fd)
@@ -143,14 +143,12 @@ def regrow(old, cap: int, fill=0):
     tail = old.shape[1:]
     dtype = old.dtype
     m = _mapping(old)
-    if m is not None and old.ctypes.data != np.frombuffer(m, np.uint8, count=0).ctypes.data:
-        m = None                                         # a view that does not start the file: copied instead
+    if m is not None and not (old.flags.c_contiguous and old.nbytes == len(m)
+                              and old.ctypes.data == np.frombuffer(m, np.uint8, count=0).ctypes.data):
+        m = None                       # not the whole mapping (a part or a strided view, Codex recheck 045): copied
     if m is not None:
         row = int(np.prod(tail, dtype=np.int64)) * dtype.itemsize
-        size = os.fstat(m.fd).st_size
-        if cap * row > size:
-            os.ftruncate(m.fd, cap * row)
-            _reserve(m.fd, size, cap * row - size)
+        _reserve(m.fd, 0, cap * row)   # the whole length, every time: a retry after a failure reserves it all too
         a = _map(m.fd, (cap,) + tail, dtype)             # the same file: the old rows are already there
         if fill != 0:
             a[n:] = fill
