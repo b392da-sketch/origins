@@ -13,7 +13,11 @@ All six findings are confirmed and fixed on `wip-cold`. I reproduced each one on
 | 5 | an 8 MiB mapped array with no disk reserved |
 | 6 | two rows made from one float row, the second given `[0.0, 0.0]` |
 
-The tests are in `tests/test_spill.py::Review045` and pass now. HASHES
+The tests are in `tests/test_spill.py::Review045` and pass now.
+
+After the fixes, the all-event hashes still match main:
+- **planet 3**, 20 years from year 9,910: `f9eb76a6d77265d1`;
+- **planet 4**, 5 years from year 6,631: `c3e0b565819d60f0`, with the same 5,227,815 events and 4,178,611 people. Its peak memory was 4.75 GB, including mapped pages the system can drop.
 
 ## 1. Ten-value polity rows. **Confirmed; fixed.**
 
