@@ -102,4 +102,4 @@ All four remaining findings are confirmed on `a6ed7f9` with one script before ch
 
 **4. Widths.** They are checked as stored, as whole-number values of 10 or 12, before being narrowed.
 
-The targeted tests pass with the threshold at 4 KB. HASHES2
+The 59 targeted spill, row and replay tests pass with the threshold at 4 KB. The all-event hashes are unchanged: planet 3, 20 years from year 9,910, `f9eb76a6d77265d1`; planet 4, 5 years from year 6,631, `c3e0b565819d60f0` (5,227,815 events, 4,178,611 people).
