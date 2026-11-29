@@ -147,4 +147,4 @@ At the cap with years of up to a ninth of the limit, the unused start reaches an
 - Codex's two sequences;
 - a property test of 40 trials, each with a random limit (2,000–20,000), a random restore size from 0 to the limit, and 50–400 years of random batches, a quarter of the trials with batches up to half the limit. After each yearly trim it checks the bound, and at the end it checks the newest row and the order. The second recheck's tests now set the limit they assume.
 
-SUITE4
+The full suite passes (357 tests, with the threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` (20 years from year 9,910) and planet 4 `c3e0b565819d60f0` (5 years from year 6,631; 5,227,815 events, 4,178,611 people).
