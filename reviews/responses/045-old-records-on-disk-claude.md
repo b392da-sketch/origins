@@ -13,7 +13,7 @@ All six findings are confirmed and fixed on `wip-cold`. I reproduced each one on
 | 5 | an 8 MiB mapped array with no disk reserved |
 | 6 | two rows made from one float row, the second given `[0.0, 0.0]` |
 
-The tests are in `tests/test_spill.py::Review045` and pass now.
+The tests are in `tests/test_spill.py::Review045` and pass now. The full suite passes (348 tests, with the mapping threshold at 4 KB so the mapped path runs nearly everywhere).
 
 After the fixes, the all-event hashes still match main:
 - **planet 3**, 20 years from year 9,910: `f9eb76a6d77265d1`;
