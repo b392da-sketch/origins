@@ -16,6 +16,7 @@ between partners) read values the simulation has computed and record them in the
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 import time
@@ -391,7 +392,7 @@ def _rss():
 
 
 def _anon():
-    """Memory in use now that the system cannot drop (GB): what decides whether a stage runs out."""
+    """Memory in use now that the system cannot drop (GB)."""
     try:
         for line in open("/proc/self/status"):
             if line.startswith("RssAnon"):
@@ -401,14 +402,68 @@ def _anon():
     return 0.0
 
 
-def _disk_free():
-    """Free disk where the mapped files and temporary files go (GB)."""
+def _meminfo() -> dict:
+    out = {}
+    try:
+        for line in open("/proc/meminfo"):
+            k, v = line.split(":", 1)
+            out[k] = int(v.split()[0]) / 1e6          # kB -> GB
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def _cgroup_mem() -> dict:
+    """This process's memory group (cgroup v2), if it has one with a limit: current use, peak, limit (GB)."""
+    try:
+        rel = [l.split("::", 1)[1].strip() for l in open("/proc/self/cgroup") if l.startswith("0::")][0]
+        base = "/sys/fs/cgroup" + rel
+        d = {}
+        for k in ("memory.current", "memory.peak", "memory.max"):
+            try:
+                v = open(f"{base}/{k}").read().strip()
+                d[k.split(".")[1]] = None if v == "max" else int(v) / 1e9
+            except OSError:
+                pass
+        return d
+    except (OSError, IndexError):
+        return {}
+
+
+def _mem_line() -> str:
+    """Memory as the machine sees it (Codex review 045, finding 5): this process's memory that cannot be dropped,
+    the machine's available memory, written-but-unsaved file pages (Dirty, Writeback) and mapped files open, and
+    the memory group's use and limit where there is one. Any of these can stop a history."""
+    from origins import spill
+    m = _meminfo()
+    parts = [f"{_anon():.2f} GB anon", f"{m.get('MemAvailable', 0):.2f} GB available",
+             f"{m.get('Dirty', 0) + m.get('Writeback', 0):.2f} GB dirty", f"{spill.live()[1] / 1e9:.2f} GB mapped"]
+    c = _cgroup_mem()
+    if c.get("max"):
+        parts.append(f"group {c.get('current', 0):.2f}/{c['max']:.2f} GB (peak {c.get('peak') or 0:.2f})")
+    return ", ".join(parts)
+
+
+def _disk_free(ckpt=None):
+    """Free disk (GB) on each filesystem a history writes to: its mapped files, temporary files and checkpoint."""
     import shutil
     import tempfile
-    try:
-        return shutil.disk_usage(tempfile.gettempdir()).free / 1e9
-    except OSError:
-        return 0.0
+    from origins import spill
+    paths = [("mapped", spill.folder()), ("tmp", tempfile.gettempdir())]
+    if ckpt is not None:
+        paths.append(("checkpoint", str(ckpt)))
+    seen, out = {}, []
+    for name, p in paths:
+        try:
+            dev = os.stat(p).st_dev
+            if dev in seen:
+                seen[dev].append(name)
+                continue
+            seen[dev] = [name]
+            out.append((seen[dev], shutil.disk_usage(p).free / 1e9))
+        except OSError:
+            pass
+    return ", ".join(f"{'/'.join(n)} {f:.0f} GB free" for n, f in out)
 
 
 def worker(jobs, budget, ckpt: Path, arm: str):
@@ -454,7 +509,7 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                       f"{len(__import__('origins.sim.farming', fromlist=['x'])._QCACHE):,} cached skill rows, "
                       f"{time.time() - start:.0f} s, "
                       f"peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.2f} GB, "
-                      f"{_anon():.2f} GB anon, {_disk_free():.0f} GB disk free", flush=True)
+                      f"{_mem_line()}; disk {_disk_free(ckpt)}", flush=True)
             if w.first_village is not None and "fv_deaths" not in pr:
                 pr["fv_deaths"] = {"by_cause": w.accum["deaths_by_cause"].tolist(), "by_age": w.accum["deaths"].tolist()}
             if time.time() > t_end:

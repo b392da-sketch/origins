@@ -242,6 +242,26 @@ def _prefixed(arrays, prefix: str, strip: bool = True) -> dict:
     return {k[n:]: arrays[k] for k in arrays.keys() if k.startswith(prefix)}
 
 
+class _Section:
+    """The arrays whose names start with prefix, each read when asked for and not kept here (Codex review 045,
+    finding 2: people's columns were all read into a dictionary first, and sat beside the table being filled)."""
+
+    def __init__(self, arrays, prefix: str):
+        self._arrays, self._p = arrays, prefix
+        self._names = [k[len(prefix):] for k in arrays.keys() if k.startswith(prefix)]
+
+    def __contains__(self, k):
+        return k in self._names
+
+    def __getitem__(self, k):
+        if k not in self._names:
+            raise KeyError(k)
+        return self._arrays[self._p + k]
+
+    def keys(self):
+        return list(self._names)
+
+
 def _drop(arrays: dict, *names, prefix: str | None = None):
     """Forget decoded arrays a section has finished with, so the next section's copies do not sit beside them
     (Codex review 041, finding 1). Only lifetimes change: every value is read exactly as before."""
@@ -563,7 +583,7 @@ def from_file(src, planet=None) -> World:
             w.treasury = np.asarray(arrays["treasury"], dtype=np.float64)
         if led:
             w.goods_ledger = {k: dict(v) for k, v in led.items()}
-        w.people = People.from_arrays(_prefixed(arrays, "p_"))
+        w.people = People.from_arrays(_Section(arrays, "p_"))
         _drop(arrays, prefix="p_")
         _trace("load: people built")
         w.groups = Groups.from_arrays(_prefixed(arrays, "g_"))
@@ -584,7 +604,7 @@ def from_file(src, planet=None) -> World:
         _tr.from_json(w, meta.get("trade"))
         if "polity" in meta:
             polity.from_json(w, meta["polity"], arrays)      # the log from its arrays (schema 7) or the old rows
-            _drop(arrays, "polity_log_i", "polity_log_f")
+            _drop(arrays, "polity_log_i", "polity_log_f", "polity_log_w")
         if "conflict" in meta:
             conflict.from_json(w, meta["conflict"])
         w.people.languages = w.languages

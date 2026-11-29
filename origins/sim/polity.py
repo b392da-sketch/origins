@@ -644,7 +644,7 @@ def yearly(w):
                                          f"followed one by one from now; their earlier lives were not recorded"}])
                 p.leader, _ = _successor(w, seat, -1, 2)
                 p.led_since = w.t
-    del w.polity_log[:-3_000_000]    # whole histories (until 12 Nov 2026 only the last 40,000 rows)
+    del w.polity_log[:-PolityLog.LIMIT]    # whole histories (until 12 Nov 2026 only the last 40,000 rows)
 
 
 def _flight(w, rng, by_polity, size_of):
@@ -741,8 +741,14 @@ class PolityLog:
     lists took about a gigabyte by year 9,315 on planet 4). It behaves as the list of rows it replaces: append,
     len, iteration, indexing and `del log[:-k]` give and take lists, whole numbers as int and the load and capacity
     (rounded to 2 places) as float, the same values a list held. Large tables live in a mapped file
-    (origins/spill.py)."""
+    (origins/spill.py).
+
+    Rows written before conquest (M3 step 4, until 9 November 2026) have 10 values, without the languages and
+    conquests at the end: they keep their width (Codex review 045, finding 1). Dropping the oldest rows moves the
+    table's start rather than copying the rest (finding 3); the space is reused when half the table is unused."""
     WIDTH = 12
+    WIDTHS = (10, 12)
+    LIMIT = 3_000_000                             # the rows `yearly` keeps (whole histories since 12 Nov 2026)
     FLOATS = (5, 6)                               # load and capacity
     INTS = (0, 1, 2, 3, 4, 7, 8, 9, 10, 11)        # the rest: whole numbers
 
@@ -750,56 +756,112 @@ class PolityLog:
         from .. import spill
         self._i = spill.alloc((1024, len(self.INTS)), np.int64)
         self._f = spill.alloc((1024, len(self.FLOATS)), np.float64)
+        self._w = None                            # row widths, only once a short row has been seen
+        self.a = 0                                # the first row in use
         self.n = 0
+        self.limit = self.LIMIT
         for r in rows:
             self.append(r)
 
     @classmethod
-    def from_arrays(cls, ints, floats):
+    def from_arrays(cls, ints, floats, widths=None):
         from .. import spill
-        g = cls()
         ints, floats = np.asarray(ints, dtype=np.int64), np.asarray(floats, dtype=np.float64)
-        cap = max(1024, len(ints) + len(ints) // 4)
+        n = len(ints)
+        if ints.ndim != 2 or ints.shape[1] != len(cls.INTS) or floats.ndim != 2 or \
+                floats.shape[1] != len(cls.FLOATS) or len(floats) != n:
+            raise ValueError(f"polity log arrays do not match: {ints.shape} whole numbers, {floats.shape} loads")
+        if widths is not None:
+            widths = np.asarray(widths)              # checked before narrowing (Codex recheck 045, finding 4)
+            if widths.shape != (n,) or widths.dtype.kind not in "iu" or not np.isin(widths, cls.WIDTHS).all():
+                raise ValueError(f"polity log widths do not match its {n} rows")
+            widths = widths.astype(np.int8)
+        g = cls()
+        cap = max(1024, n + n // 4)
         g._i = spill.alloc((cap, len(cls.INTS)), np.int64)
         g._f = spill.alloc((cap, len(cls.FLOATS)), np.float64)
-        g._i[:len(ints)], g._f[:len(floats)] = ints, floats
-        g.n = len(ints)
+        g._i[:n], g._f[:n] = ints, floats
+        if widths is not None and (widths != cls.WIDTH).any():
+            g._w = spill.alloc(cap, np.int8, cls.WIDTH)
+            g._w[:n] = widths
+        g.n = n
         return g
 
+    def _room(self):
+        """Room for one more row. When the table is full:
+        - an unused start of at least an eighth of the rows kept is reused, the rows moved down a piece at a time;
+        - otherwise the table grows: doubling while it is small, but never past 1.25 times the larger of the log's
+          limit (`limit`, the rows `yearly` keeps) and the rows it holds now.
+        Rows are only kept up to the limit plus one year's rows, so the table never holds more than 1.25 times
+        (limit + the largest year's rows), whatever order rows were restored, appended and trimmed in (Codex
+        review 045 and its rechecks: rules that guessed the cap from the rows held could still double)."""
+        from .. import spill
+        if self.a + self.n < len(self._i):
+            return
+        if self.n > 0 and self.a * 8 >= self.n:
+            self._compact()
+            return
+        cap = len(self._i)
+        cap = max(cap + 1, min(2 * cap, max(self.limit + self.limit // 4, self.n + self.n // 4)))
+        self._i, self._f = spill.regrow(self._i, cap), spill.regrow(self._f, cap)
+        if self._w is not None:
+            self._w = spill.regrow(self._w, cap, self.WIDTH)
+
+    def _compact(self):
+        a, n = self.a, self.n
+        step = max(1, min(a, 65_536))
+        cols = [self._i, self._f] + ([self._w] if self._w is not None else [])
+        for x in range(0, n, step):               # pieces no longer than the gap never overlap
+            y = min(x + step, n)
+            for c in cols:
+                c[x:y] = c[a + x:a + y]
+        self.a = 0
+
     def append(self, row):
-        if len(row) != self.WIDTH:
-            raise ValueError(f"polity log rows have {self.WIDTH} values, not {len(row)}")
-        if self.n == len(self._i):
+        w = len(row)
+        if w not in self.WIDTHS:
+            raise ValueError(f"polity log rows have {self.WIDTH} values, not {w}")
+        if w != self.WIDTH and self._w is None:
             from .. import spill
-            self._i, self._f = spill.regrow(self._i, 2 * self.n), spill.regrow(self._f, 2 * self.n)
-        vi = [row[k] for k in self.INTS]
+            self._w = spill.alloc(len(self._i), np.int8, self.WIDTH)
+        self._room()
+        vi = [row[k] if k < w else 0 for k in self.INTS]
         if any(int(v) != v for v in vi):
             raise ValueError(f"polity log: a value that is not a whole number in {row}")
-        self._i[self.n] = [int(v) for v in vi]
-        self._f[self.n] = [float(row[k]) for k in self.FLOATS]
+        j = self.a + self.n
+        self._i[j] = [int(v) for v in vi]
+        self._f[j] = [float(row[k]) for k in self.FLOATS]
+        if self._w is not None:
+            self._w[j] = w
         self.n += 1
 
+    def _width(self, j):
+        return self.WIDTH if self._w is None else int(self._w[j])
+
     def _row(self, i):
+        j = self.a + i
         out = [0] * self.WIDTH
-        for j, k in enumerate(self.INTS):
-            out[k] = int(self._i[i, j])
-        for j, k in enumerate(self.FLOATS):
-            out[k] = float(self._f[i, j])
-        return out
+        for c, k in enumerate(self.INTS):
+            out[k] = int(self._i[j, c])
+        for c, k in enumerate(self.FLOATS):
+            out[k] = float(self._f[j, c])
+        return out[:self._width(j)]
 
     def __len__(self):
         return self.n
 
     def __iter__(self):
-        for a in range(0, self.n, 65_536):            # read in pieces, as lists
-            ii, ff = self._i[a:min(a + 65_536, self.n)].tolist(), self._f[a:min(a + 65_536, self.n)].tolist()
-            for ri, rf in zip(ii, ff):
+        for x in range(self.a, self.a + self.n, 65_536):       # read in pieces, as lists
+            y = min(x + 65_536, self.a + self.n)
+            ii, ff = self._i[x:y].tolist(), self._f[x:y].tolist()
+            ww = self._w[x:y].tolist() if self._w is not None else None
+            for r, (ri, rf) in enumerate(zip(ii, ff)):
                 out = [0] * self.WIDTH
-                for j, k in enumerate(self.INTS):
-                    out[k] = ri[j]
-                for j, k in enumerate(self.FLOATS):
-                    out[k] = rf[j]
-                yield out
+                for c, k in enumerate(self.INTS):
+                    out[k] = ri[c]
+                for c, k in enumerate(self.FLOATS):
+                    out[k] = rf[c]
+                yield out if ww is None or ww[r] == self.WIDTH else out[:ww[r]]
 
     def __getitem__(self, i):
         if isinstance(i, slice):
@@ -811,19 +873,33 @@ class PolityLog:
         return self._row(i)
 
     def __delitem__(self, s):
-        keep = np.ones(self.n, dtype=bool)
+        if isinstance(s, slice) and s.start is None and s.step in (None, 1):
+            stop = s.indices(self.n)[1]               # the oldest rows: the start moves, nothing is copied
+            if stop > 0:
+                self.a += stop
+                self.n -= stop
+            return
+        keep = np.ones(self.n, dtype=bool)            # (anything else: not used by the simulation)
         keep[s] = False
         k = int(keep.sum())
         if k == self.n:
             return
-        self._i[:k], self._f[:k] = self._i[:self.n][keep], self._f[:self.n][keep]
-        self.n = k
+        a, n = self.a, self.n
+        self._i[:k], self._f[:k] = self._i[a:a + n][keep], self._f[a:a + n][keep]
+        if self._w is not None:
+            self._w[:k] = self._w[a:a + n][keep]
+        self.a, self.n = 0, k
 
     def __eq__(self, other):
         return list(self) == list(other)
 
     def arrays(self):
-        return self._i[:self.n], self._f[:self.n]
+        """(whole numbers, loads, widths or None if every row has 12 values)."""
+        a, n = self.a, self.n
+        w = None
+        if self._w is not None and (self._w[a:a + n] != self.WIDTH).any():
+            w = self._w[a:a + n]
+        return self._i[a:a + n], self._f[a:a + n], w
 
 
 def _log(w):
@@ -846,8 +922,11 @@ def to_json(w, with_log=True):
 
 
 def log_arrays(w) -> dict:
-    i, f = _log(w).arrays()
-    return {"polity_log_i": i, "polity_log_f": f}
+    i, f, wd = _log(w).arrays()
+    d = {"polity_log_i": i, "polity_log_f": f}
+    if wd is not None:
+        d["polity_log_w"] = wd                     # rows from before conquest (10 values) kept at their width
+    return d
 
 
 def from_json(w, d, arrays=None):
@@ -857,7 +936,8 @@ def from_json(w, d, arrays=None):
         p = Polity(**x)
         w.polities[p.id] = p
     if arrays is not None and "polity_log_i" in arrays:
-        w.polity_log = PolityLog.from_arrays(arrays["polity_log_i"], arrays["polity_log_f"])
+        w.polity_log = PolityLog.from_arrays(arrays["polity_log_i"], arrays["polity_log_f"],
+                                             arrays["polity_log_w"] if "polity_log_w" in arrays else None)
     else:
         w.polity_log = PolityLog(d.get("polity_log", []))
     w.sec_stats = {int(k): v for k, v in d.get("sec_stats", {}).items()}
