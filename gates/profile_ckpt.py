@@ -25,14 +25,31 @@ def main():
     t0 = time.time()
     engine.step(w, 4)
     print(f"one year unprofiled: {time.time() - t0:.1f} s", flush=True)
+    # the gate's own yearly work (g2.probe and g4.census), as the gate runs it, from the checkpoint's probe
+    import json
+    from pathlib import Path
+    from gates import g2, g4
+    meta = Path(src).with_suffix(".json")
+    probe = json.loads(meta.read_text())["probe"] if meta.exists() else g2.new_probe()
+    t_eng = t_gate = 0.0
     pr = cProfile.Profile()
     pr.enable()
-    engine.step(w, 4 * years)
+    for _ in range(years):
+        t0 = time.time()
+        engine.step(w, 4)
+        t1 = time.time()
+        g2.probe(w, probe)
+        g4.census(w, probe)
+        t_eng += t1 - t0
+        t_gate += time.time() - t1
     pr.disable()
+    print(f"profiled: engine {t_eng / years:.1f} s a year, gate probe and census {t_gate / years:.1f} s a year",
+          flush=True)
     pr.dump_stats(out + ".pstats")
     with open(out + ".txt", "w") as f:
         st = pstats.Stats(pr, stream=f)
-        f.write(f"year {w.year}; {years} profiled years\n")
+        f.write(f"year {w.year}; {years} profiled years; engine {t_eng / years:.1f} s a year, gate probe and census "
+                f"{t_gate / years:.1f} s a year (profiled)\n")
         st.sort_stats("cumulative").print_stats(90)
         st.sort_stats("tottime").print_stats(60)
     print(open(out + ".txt").read()[:20000])
