@@ -1,0 +1,58 @@
+name: profile
+
+# Profiles a few years of a history from a checkpoint saved by a gate run (G4a, 1 December 2026). Measurement only:
+# start it from the Actions page or the API, naming the gate run, the checkpoint artifact and the history.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Gate run that holds the checkpoint"
+        required: true
+      artifact:
+        description: "Checkpoint artifact, e.g. ckpt9-run-w4s1"
+        required: true
+      history:
+        description: "Checkpoint file stem, e.g. w4_s1"
+        required: true
+      planet:
+        description: "Planet number"
+        required: true
+      years:
+        description: "Years to profile"
+        default: "2"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NPY_ENABLE_CPU_FEATURES: "X86_V3"
+  OPENBLAS_CORETYPE: "Haswell"
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-gate.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: /tmp/ckpt
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: profile
+        run: |
+          mkdir -p out
+          python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ inputs.history }}-${{ inputs.artifact }}
+          path: out/
+          retention-days: 30
