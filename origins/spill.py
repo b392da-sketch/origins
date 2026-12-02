@@ -112,6 +112,17 @@ def live() -> tuple[int, int]:
     return _LIVE[0], _LIVE[1]
 
 
+def undo_regrow(old, new) -> None:
+    """Give back the disk a regrow took, when its result is being discarded (a later column failed): the file goes
+    back to the old array's length, so a retry grows it in place again (Codex's recheck of review 047, finding 2).
+    Only for a `new` that nothing has written through and that is dropped straight after."""
+    m, mn = _mapping(old), _mapping(new)
+    if m is None or mn is None or not same_file(old, new):
+        return
+    if os.fstat(m.fd).st_size > old.nbytes == len(m):
+        os.ftruncate(m.fd, old.nbytes)
+
+
 def alloc(shape, dtype, fill=0):
     """An array of this shape filled with `fill`: in a mapped file if it is large, else in memory."""
     shape = tuple(int(s) for s in (shape if isinstance(shape, (tuple, list)) else (shape,)))

@@ -65,7 +65,14 @@ class People:
             cap *= 2
         # every column grown first, then all set together: a failure part-way (a full disk) leaves the table as it
         # was, never some columns longer than others (Codex review 047, finding 3)
-        grown = {f: spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1) for f in FIELDS}
+        grown = {}
+        try:
+            for f in FIELDS:
+                grown[f] = spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1)
+        except BaseException:
+            for f, a in grown.items():                   # give back what was grown, so a retry needs no more disk
+                spill.undo_regrow(getattr(self, f), a)
+            raise
         for f, a in grown.items():
             setattr(self, f, a)
 

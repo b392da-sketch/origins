@@ -255,13 +255,22 @@ def transmission(w):
     def split(child, mother):
         if child not in hold and mother in hold:
             hold[child] = {t: list(v) for t, v in hold[mother].items()}
-    for i, e in enumerate(w.events):
+    def due(i, t):
+        """Splits due before event i (at tick t): those placed before it, and older ones of a tick up to t, in the
+        order they happened: by tick, an older one (start of its tick) before a placed one of the same tick (Codex's
+        third recheck of review 046, finding 1: an old mother's split came after her new daughter's)."""
+        nonlocal j, k
+        ready = []
         while j < len(by_ev) and by_ev[j][0] <= i:
-            split(by_ev[j][2], by_ev[j][3])
+            ready.append((by_ev[j][1], 1, by_ev[j][0], by_ev[j][2], by_ev[j][3]))
             j += 1
-        while k < len(by_tick) and by_tick[k][1] <= e["t"]:
-            split(by_tick[k][2], by_tick[k][3])
+        while k < len(by_tick) and by_tick[k][1] <= t:
+            ready.append((by_tick[k][1], 0, -1, by_tick[k][2], by_tick[k][3]))
             k += 1
+        for x in sorted(ready):
+            split(x[3], x[4])
+    for i, e in enumerate(w.events):
+        due(i, e["t"])
         kind = e["kind"]
         if kind == "fission":
             nb_ = e["data"].get("new_band")
@@ -291,8 +300,7 @@ def transmission(w):
             r = lost.pop((b, t), None)
             if r is not None:
                 hold.setdefault(b, {})[t] = r
-    for x in by_ev[j:] + by_tick[k:]:
-        split(x[2], x[3])
+    due(float("inf"), float("inf"))
     return hold, first, firsts
 
 
@@ -526,6 +534,12 @@ def _same_arithmetic(stages, env, name):
     """A history continues only where the floating-point arithmetic is that of its earlier stages (Codex recheck of
     review 044): a stage on a machine or setting that computes differently would diverge silently, so it stops."""
     for st in stages:
+        # the settings that choose the arithmetic must be the same too: the fingerprint samples the arithmetic and can
+        # miss a kernel that differs (Codex review 048, finding 2)
+        if "numeric" in st and "numeric" in env and st["numeric"] != env["numeric"]:
+            raise RuntimeError(f"{name}: this stage's arithmetic settings {env['numeric']} differ from the stage from "
+                               f"year {st.get('from_year')} ({st['numeric']}): the history would not replay; not "
+                               f"continued")
         if "arith" in st and st["arith"] != env["arith"]:
             raise RuntimeError(f"{name}: this stage's arithmetic (fingerprint {env['arith']}, settings "
                                f"{env.get('numeric')}) differs from the stage from year {st.get('from_year')} "
@@ -560,14 +574,20 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 raise RuntimeError(f"checkpoint {cp.name}: world at tick {w.t}, probes at tick {m['t']}")
             # the history the job asked for, not another one under its name (Codex review 047, finding 1)
             who = (int(w.world_seed), int(w.run_seed))
-            side = (m.get("ws", ws), m.get("rs", rs), m.get("arm", m["probe"].get("arm", arm) or ""))
-            if who != (ws, rs) or (int(side[0]), int(side[1])) != (ws, rs) or (side[2] or "") != (arm or ""):
+            # the arm in every place it is written: the archive itself (since 3 December 2026), the sidecar and its
+            # probe; any that disagrees with the job stops it (Codex's recheck of review 047, finding 1)
+            arms = {"archive": getattr(w, "label", None), "sidecar": m.get("arm"), "probe": m["probe"].get("arm")}
+            side = (m.get("ws", ws), m.get("rs", rs))
+            bad = {k: v for k, v in arms.items() if v is not None and (v or "") != (arm or "")}
+            if who != (ws, rs) or (int(side[0]), int(side[1])) != (ws, rs) or bad:
                 raise RuntimeError(f"checkpoint {cp.name}: holds planet {who[0]} seed {who[1]} (sidecar: planet "
-                                   f"{side[0]} seed {side[1]} arm '{side[2]}'), but the job is planet {ws} seed {rs} "
+                                   f"{side[0]} seed {side[1]}; arms {arms}), but the job is planet {ws} seed {rs} "
                                    f"arm '{arm}': not continued")
             spent, pr = m["seconds"], m["probe"]
+            pr["arm"] = arm                                  # the job's arm labels the result
         else:
             w = World.new(ws, rs, _planet(ws))
+            w.label = arm or ""                              # saved in the archive (recheck of 047, finding 1)
             spent, pr = 0.0, g2.new_probe()
             pr["arm"] = arm
         from gates.g0 import _env

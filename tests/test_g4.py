@@ -811,3 +811,156 @@ class Review047(unittest.TestCase):
         self.assertEqual(alive_when_read, [0, 0])           # (the whole-number bank still held before: [0, 1])
         a = np.arange(400_000, dtype=np.int32)
         self.assertTrue(np.shares_memory(minorlog._whole(a, "x"), a))    # (a second 1.6 MB bank before)
+
+
+class Review046Recheck3(unittest.TestCase):
+    """Codex's third recheck of review 046: older checkpoints (each failed on main e79f10e)."""
+
+    def test_1_an_old_mothers_split_comes_before_her_new_daughters(self):
+        from origins.sim import technology as T
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        bs = w.living_bands()
+        a = bs[0]
+        t0 = T.KEYS[0]
+        w.event("invention", cell=a.cell, band=a.id, technique=t0, causes=[{"note": "x"}])
+        w.t = 9
+        old = w.new_band(a.cell, parent=a.id)
+        old.founded_ev = -1                               # founded before 3 December 2026: no place recorded
+        w.t = 10
+        nb = w.new_band(old.cell, parent=old.id)          # her daughter, placed, with no event between
+        w.t = 11
+        c = next(b for b in w.living_bands() if b.id not in (a.id, old.id, nb.id))
+        w.event("technique_adopted", cell=c.cell, band=c.id, technique=t0, source=nb.id, causes=[{"note": "x"}])
+        hold, first, _ = g4.transmission(w)
+        self.assertEqual(hold[nb.id][t0], ["own", 0])
+        self.assertEqual([r[4] for r in first if r[1] == c.id], [1])     # (None before)
+
+    def test_2_a_log_cut_before_folding_is_seen_from_the_polities(self):
+        from origins.sim import polity
+        from gates import g3
+        w = World.new(1, 1, generate(1))
+        g = polity.PolityLog()
+        for y in (70, 180):
+            g.append([y, 1, 3, 100, 1, 1.0, 2.0, 0, 2, 5, 1, 0])
+        w.polity_log = g                                  # rows from year 70 on, nothing folded ...
+        w.t = 200 * 4
+        w.polities[1] = polity.Polity(1, w.living_bands()[0].id, 10 * 4, "x")   # ... but alive from year 10
+        self.assertTrue(g3._cut_before(w, g))
+        w.polities[1].founded = 65 * 4                    # founded at 65: the log may be whole
+        self.assertFalse(g3._cut_before(w, g))
+
+
+class Review047Recheck(unittest.TestCase):
+    """Codex's recheck of review 047 (each failed on main cf8e0bc)."""
+
+    def test_1_an_archive_of_another_arm_is_not_continued(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        w.label = "nopop"                                 # a knockout's archive ...
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "ws": 1, "rs": 1, "arm": "",
+                                                    "probe": g2.new_probe()}))   # ... beside a main sidecar
+        real = engine.step
+
+        def stop(*_):
+            raise AssertionError("continued another arm's archive")
+        engine.step = stop
+        try:
+            with self.assertRaises(RuntimeError):
+                g4.worker([(1, 1)], 60, d, "")
+            pr = g2.new_probe()
+            pr["arm"] = "nopop"                           # a main job whose probe says nopop
+            w.label = None
+            (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+            (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "arm": "", "probe": pr}))
+            with self.assertRaises(RuntimeError):
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step = real
+
+    def test_2_a_failed_growth_gives_its_disk_back(self):
+        import errno
+        from origins import spill
+        from origins.state import People, FIELDS
+        old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+        try:
+            p = People(8192)
+            p.add_many(8192)
+            first = next(iter(FIELDS))
+            col = getattr(p, first)
+            before = spill.reserved_bytes(col) if spill.is_spilled(col) else None
+            real, calls = spill.regrow, {"n": 0}
+
+            def fail_second(o, cap, fill=0):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise OSError(errno.ENOSPC, "no space")
+                return real(o, cap, fill)
+            spill.regrow = fail_second
+            try:
+                with self.assertRaises(OSError):
+                    p.add_many(1)
+            finally:
+                spill.regrow = real
+            if before is not None:
+                self.assertEqual(spill.reserved_bytes(getattr(p, first)), before)   # (doubled before)
+            p.add_many(1)
+            if before is not None:
+                self.assertTrue(spill.same_file(getattr(p, first), col))           # grown in place on retry
+        finally:
+            spill.SPILL_MIN = old
+
+
+class Review048(unittest.TestCase):
+    """Codex review 048 (second pre-gate review, part 3): each failed on main 6e85302."""
+
+    def test_1_a_group_split_traces_to_its_parent(self):
+        from origins import explain
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        a = w.living_bands()[0]
+        w.t = 8
+        nb = w.new_band(a.cell, parent=a.id)
+        d = explain.describe(w, {"band": nb.id})
+        self.assertIn({"band": a.id}, d["causes"])           # (event 0, the world's founding, before)
+
+    def test_2_the_fingerprint_sees_the_simulations_own_shapes_and_settings_must_match(self):
+        import inspect
+        from origins import persist
+        src = inspect.getsource(persist.arithmetic)
+        self.assertIn("np.linalg.svd", src)
+        self.assertIn("ga[:, sel]", src)
+        with self.assertRaises(RuntimeError):
+            g4._same_arithmetic([{"arith": "a", "numeric": {"OPENBLAS_CORETYPE": "Haswell"}, "from_year": 0}],
+                                {"arith": "a", "numeric": {"OPENBLAS_CORETYPE": "SkylakeX"}}, "w1 s1")
+
+    def test_3_goods_left_on_a_released_row_fail_the_invariants(self):
+        from origins.sim import bands
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        from origins import engine
+        engine.step(w, 1)
+        b = w.living_bands()[-1]
+        bands.end_band(w, b, "test", log=False)
+        w.goods[b.id] = 0
+        w.goods[b.id, 0] = 8.0                              # left on the row awaiting release
+        n0 = len(w.invariant_failures)
+        bands.sweep_rows(w)
+        self.assertGreater(len(w.invariant_failures), n0)  # (nothing before)
+
+    def test_4_a_run_with_no_gift_goods_records_partnerships(self):
+        from origins import params as P, engine
+        from gates import g0
+        old = P.GIFT_GOODS
+        P.GIFT_GOODS = ()
+        try:
+            w = World.new(1, 1, g0._planet(1))               # (AssertionError at the first partnership before)
+            engine.step(w, 8)
+        finally:
+            P.GIFT_GOODS = old

@@ -86,6 +86,24 @@ def kept_polities(w, pl, rng) -> set:
     return keep
 
 
+def _cut_before(w, pl) -> bool:
+    """Whether rows are missing from the start of the polity log, judged from the polities themselves: one alive in a
+    tenth year before the first row kept would have a row there (polity.yearly logs every living polity every tenth
+    year). For logs cut before folded rows were saved (Codex's third recheck of review 046, finding 2)."""
+    from origins import params
+    if not len(pl):
+        return False
+    first = int(pl[0][0])
+    tpy = params.TICKS_PER_YEAR
+    for p in getattr(w, "polities", {}).values():
+        y0 = int(p.founded) // tpy
+        y1 = int(p.ended) // tpy if p.ended >= 0 else int(w.year)
+        tenth = (y0 // 10 + 1) * 10                     # the first tenth year wholly inside its life (not its
+        if tenth < min(y1, first):                      # founding or ending year, which the yearly pass may miss)
+            return True
+    return False
+
+
 def finish(w, ws, rs, seconds, pr, institutions, write=True):
     from origins import explain, params
     from origins.sim import polity
@@ -97,7 +115,7 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     # cut if it is at its limit, or if rows have ever been folded out of it, under any earlier limit too (Codex's
     # second recheck of review 046, finding 2: a checkpoint cut under the old limit restored as "whole")
     rec["polity_log_coverage"] = {"rows": len(pl), "truncated": len(pl) >= polity.PolityLog.LIMIT
-                                  or bool(getattr(pl, "folded", {})),
+                                  or bool(getattr(pl, "folded", {})) or _cut_before(w, pl),
                                   "from_year": int(pl[0][0]) if pl else None}
     # every polity's whole life, including years the log no longer holds (Codex review 046, finding 6)
     rec["polity_lifetimes_fields"] = ["polity"] + polity.PolityLog.FOLD_FIELDS[1:]

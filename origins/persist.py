@@ -191,8 +191,17 @@ def arithmetic() -> str:
         v = r.integers(0, 40, 12000).astype(np.float64)
         bands = r.random((60000, 12))
         h = hashlib.sha256()
+        # the simulation's own BLAS shapes too (Codex review 048, finding 2: Haswell and SkylakeX kernels gave one
+        # fingerprint but different group food needs): group rows by ages, selected age columns (strided), and the
+        # SVD of a centred three-column matrix that splits a language
+        ga = r.random((1201, 18)) * 30
+        sel = np.arange(18) < 5
+        c3 = r.random((257, 3))
+        c3 = c3 - c3.mean(0)
         for a in (np.exp(-x), np.log(x), np.arccos(u), np.arctan2(u, x), np.tanh(u * 3), np.sin(x), np.cos(x),
-                  np.power(x, 1.7), np.sqrt(x), m @ v, bands @ r.random(12), r.random((300, 3)) @ r.random((3, 400))):
+                  np.power(x, 1.7), np.sqrt(x), m @ v, bands @ r.random(12), r.random((300, 3)) @ r.random((3, 400)),
+                  ga[:, sel] @ r.random(5), ga[:, ~sel] @ r.random(13), ga @ r.random(18),
+                  np.linalg.svd(c3, full_matrices=False)[2], np.linalg.norm(c3, axis=1), np.arcsin(u * 0.999)):
             h.update(np.ascontiguousarray(a, dtype=np.float64).tobytes())
         _ARITH.append(h.hexdigest()[:16])
     return _ARITH[0]
@@ -362,6 +371,7 @@ def to_file(w: World, f, fast: bool = False) -> None:
     so that saving a big world needs little memory beyond the world itself."""
     meta = {
         "schema": SCHEMA, "version": VERSION, "world_seed": w.world_seed, "run_seed": w.run_seed,
+        "label": getattr(w, "label", None),            # what a gate calls this history (its arm; Codex recheck of 047)
         "planet_fingerprint": w.planet.fingerprint, "t": w.t, "counts": w.counts, "ledger": w.ledger,
         "next_band": w.next_band, "follow": w.follow, "intervened": w.intervened,
         "invariant_failures": w.invariant_failures,
@@ -471,6 +481,7 @@ def from_file(src, planet=None) -> World:
         if meta["planet_fingerprint"] not in (planet.fingerprint, legacy_fingerprint(planet)):
             raise ValueError("planet fingerprint mismatch: this save was made with different world-generation code")
         w = World(planet, meta["run_seed"])
+        w.label = meta.get("label")
         saved_env = meta.get("env")
         w.load_warning = ""
         now = environment()

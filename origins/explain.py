@@ -110,7 +110,14 @@ def describe(w, ref: dict) -> dict:
     if "band" in ref:
         b = w.bands[int(ref["band"])]
         origin = _fission_of(w, b.id)
-        causes = [{"event": origin}] if origin is not None else [{"event": 0}]
+        if origin is not None:
+            causes = [{"event": origin}]
+        elif b.parent >= 0:            # a group's split leaves no event: follow the parent the band records (Codex
+            causes = [{"note": f"split from {w.band_name(w.bands[b.parent])} in {when(w, b.founded)}, as part of a "
+                               f"people grown too large for its land (a group's split is not logged as an event)"},
+                      {"band": int(b.parent)}]                   # review 048, finding 1: it led to the founding)
+        else:
+            causes = [{"event": 0}]
         return {"title": f"Origin of {w.band_name(b)}", "t": b.founded, "causes": causes, "ref": ref}
     return {"title": "unknown reference", "causes": []}
 
