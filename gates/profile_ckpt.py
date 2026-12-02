@@ -21,8 +21,15 @@ def main():
     w = persist.from_file(src, _planet(planet))
     print(f"restored year {w.year} in {time.time() - t0:.0f} s; {w.population():,} people, "
           f"{len(w.living_bands()):,} bands", flush=True)
+    pl = w.polity_log
+    alive = sum(1 for p in w.polities.values() if getattr(p, "alive", True))
+    print(f"polity log: {len(pl):,} rows kept (limit {getattr(pl, 'limit', '?'):,}), first year "
+          f"{pl[0][0] if len(pl) else None}, {len(getattr(pl, 'folded', {})):,} polities folded; "
+          f"{w.next_polity:,} polities made, {alive:,} alive", flush=True)
     if getattr(w, "load_warning", ""):                    # measured anyway, but marked (second recheck of 044)
         print(f"WARNING, arithmetic or versions differ from the checkpoint's: {w.load_warning}", flush=True)
+    if years <= 0:
+        return
     engine.step(w, 4)                                     # one year to warm caches
     t0 = time.time()
     engine.step(w, 4)
