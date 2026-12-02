@@ -770,25 +770,33 @@ class PolityLog:
 
     @classmethod
     def from_arrays(cls, ints, floats, widths=None):
+        """A log from its saved arrays. Each may be given as a function that reads it, so that only one decoded array
+        is held at a time beside the mapped table it is copied into (Codex review 047, finding 4)."""
         from .. import spill
-        ints, floats = np.asarray(ints, dtype=np.int64), np.asarray(floats, dtype=np.float64)
-        n = len(ints)
-        if ints.ndim != 2 or ints.shape[1] != len(cls.INTS) or floats.ndim != 2 or \
-                floats.shape[1] != len(cls.FLOATS) or len(floats) != n:
-            raise ValueError(f"polity log arrays do not match: {ints.shape} whole numbers, {floats.shape} loads")
-        if widths is not None:
-            widths = np.asarray(widths)              # checked before narrowing (Codex recheck 045, finding 4)
-            if widths.shape != (n,) or widths.dtype.kind not in "iu" or not np.isin(widths, cls.WIDTHS).all():
-                raise ValueError(f"polity log widths do not match its {n} rows")
-            widths = widths.astype(np.int8)
+        get = lambda x: x() if callable(x) else x               # noqa: E731
+        a = np.asarray(get(ints), dtype=np.int64)
+        n = len(a)
+        if a.ndim != 2 or a.shape[1] != len(cls.INTS):
+            raise ValueError(f"polity log arrays do not match: {a.shape} whole numbers")
         g = cls()
         cap = max(1024, n + n // 4)
         g._i = spill.alloc((cap, len(cls.INTS)), np.int64)
+        g._i[:n] = a
+        del a
+        f = np.asarray(get(floats), dtype=np.float64)
+        if f.ndim != 2 or f.shape[1] != len(cls.FLOATS) or len(f) != n:
+            raise ValueError(f"polity log arrays do not match: {n} rows of whole numbers, {f.shape} loads")
         g._f = spill.alloc((cap, len(cls.FLOATS)), np.float64)
-        g._i[:n], g._f[:n] = ints, floats
-        if widths is not None and (widths != cls.WIDTH).any():
-            g._w = spill.alloc(cap, np.int8, cls.WIDTH)
-            g._w[:n] = widths
+        g._f[:n] = f
+        del f
+        wd = get(widths) if widths is not None else None
+        if wd is not None:
+            wd = np.asarray(wd)                      # checked before narrowing (Codex recheck 045, finding 4)
+            if wd.shape != (n,) or wd.dtype.kind not in "iu" or not np.isin(wd, cls.WIDTHS).all():
+                raise ValueError(f"polity log widths do not match its {n} rows")
+            if (wd != cls.WIDTH).any():
+                g._w = spill.alloc(cap, np.int8, cls.WIDTH)
+                g._w[:n] = wd
         g.n = n
         return g
 
@@ -1005,8 +1013,8 @@ def from_json(w, d, arrays=None):
         p = Polity(**x)
         w.polities[p.id] = p
     if arrays is not None and "polity_log_i" in arrays:
-        w.polity_log = PolityLog.from_arrays(arrays["polity_log_i"], arrays["polity_log_f"],
-                                             arrays["polity_log_w"] if "polity_log_w" in arrays else None)
+        w.polity_log = PolityLog.from_arrays(lambda: arrays["polity_log_i"], lambda: arrays["polity_log_f"],
+                                             (lambda: arrays["polity_log_w"]) if "polity_log_w" in arrays else None)
         if "polity_log_fold_i" in arrays:
             w.polity_log.load_fold(arrays["polity_log_fold_i"], arrays["polity_log_fold_f"])
     else:

@@ -63,7 +63,7 @@ def _whole(a, kind: str) -> np.ndarray:
     if np.issubdtype(a.dtype, np.integer):
         if a.min() < I32[0] or a.max() > I32[1]:
             raise OverflowError(f"compact log {kind}: a whole number beyond int32")
-        return a.astype(np.int32)
+        return a.astype(np.int32, copy=False)          # (no second bank when it is int32 already: review 047, 4)
     f = np.asarray(a, dtype=np.float64)
     if not np.isfinite(f).all():
         raise ValueError(f"compact log {kind}: a whole-number column holds a non-finite value")

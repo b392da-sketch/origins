@@ -558,6 +558,13 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             m = json.loads(meta.read_text())
             if "t" in m and int(m["t"]) != int(w.t):        # a world and probes from different checkpoints (review 036)
                 raise RuntimeError(f"checkpoint {cp.name}: world at tick {w.t}, probes at tick {m['t']}")
+            # the history the job asked for, not another one under its name (Codex review 047, finding 1)
+            who = (int(w.world_seed), int(w.run_seed))
+            side = (m.get("ws", ws), m.get("rs", rs), m.get("arm", m["probe"].get("arm", arm) or ""))
+            if who != (ws, rs) or (int(side[0]), int(side[1])) != (ws, rs) or (side[2] or "") != (arm or ""):
+                raise RuntimeError(f"checkpoint {cp.name}: holds planet {who[0]} seed {who[1]} (sidecar: planet "
+                                   f"{side[0]} seed {side[1]} arm '{side[2]}'), but the job is planet {ws} seed {rs} "
+                                   f"arm '{arm}': not continued")
             spent, pr = m["seconds"], m["probe"]
         else:
             w = World.new(ws, rs, _planet(ws))
@@ -586,15 +593,25 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             if time.time() > t_end and not g3.done(w):   # a history ending in its last funded year is finished
                 # here, not checkpointed (Codex review 046, finding 1: the last stage marked it incomplete)
                 g2.save_planet(cp, w.planet)
-                tmp = cp.with_suffix(".tmp")
+                tmp, mtmp = cp.with_suffix(".tmp"), meta.with_suffix(".jtmp")
                 import gc
                 gc.collect()
                 t0 = time.time()
-                persist.to_file(w, tmp, fast=True)
+                # both new files are written in full before either replaces its old one, and the renames cannot
+                # run out of disk: a failure while writing leaves the last pair as it was, and no partial file
+                # (Codex review 047, finding 2: the archive was replaced before its sidecar was written)
+                try:
+                    persist.to_file(w, tmp, fast=True)
+                    mtmp.write_text(json.dumps({"t": int(w.t), "seconds": spent + time.time() - start, "year": w.year,
+                                                "ws": ws, "rs": rs, "arm": arm or "", "probe": pr}))
+                except BaseException:
+                    for x in (tmp, mtmp):
+                        x.unlink(missing_ok=True)
+                    raise
                 tmp.replace(cp)
+                mtmp.replace(meta)
                 print(f"w{ws} s{rs}{tag}: saved {cp.stat().st_size / 2 ** 20:.0f} MiB in {time.time() - t0:.0f} s, "
                       f"{_rss():.2f} GB peak", flush=True)
-                meta.write_text(json.dumps({"t": int(w.t), "seconds": spent + time.time() - start, "year": w.year, "probe": pr}))
                 print(f"w{ws} s{rs}{tag}: checkpoint at year {w.year}", flush=True)
                 return
         t0 = time.time()

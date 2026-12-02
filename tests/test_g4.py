@@ -716,3 +716,98 @@ class Review046Recheck2(unittest.TestCase):
         d.update({"s_" + k: np.zeros(1, np.int32) for k in B.code})
         B.load_arrays(d, [""])
         self.assertEqual(B[0].founded_ev, -1)
+
+
+class Review047(unittest.TestCase):
+    """Codex review 047 (second pre-gate review, part 2): each test failed on main c5f4801."""
+
+    def test_1_a_checkpoint_from_another_history_is_not_continued(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 2, g0._planet(1))                  # seed 2 ...
+        engine.step(w, 4)
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))  # ... under seed 1's name, with a matching sidecar
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}))
+        real = engine.step
+
+        def stop(*_):
+            raise AssertionError("continued another history")
+        engine.step = stop
+        try:
+            with self.assertRaises(RuntimeError):
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step = real
+
+    def test_2_a_failed_sidecar_write_keeps_the_last_pair(self):
+        import json
+        import tempfile
+        from origins import persist
+        from gates import g0, g2, g3, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        side = {"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}
+        (d / "w1_s1.json").write_text(json.dumps(side))
+        before = ((d / "w1_s1.zip").read_bytes(), (d / "w1_s1.json").read_text())
+        real = Path.write_text
+
+        def full(self_, *a, **k):
+            if self_.suffix == ".jtmp":
+                raise OSError(28, "No space left on device")
+            return real(self_, *a, **k)
+        Path.write_text = full
+        done = g3.done
+        g3.done = lambda w_: False
+        try:
+            with self.assertRaises(OSError):
+                g4.worker([(1, 1)], 0.0, d, "")
+        finally:
+            Path.write_text, g3.done = real, done
+        self.assertEqual(((d / "w1_s1.zip").read_bytes(), (d / "w1_s1.json").read_text()), before)
+        self.assertEqual(sorted(p.name for p in d.iterdir() if p.suffix in (".tmp", ".jtmp")), [])
+
+    def test_3_a_failed_growth_leaves_the_people_table_whole(self):
+        import errno
+        from origins import spill
+        from origins.state import People, FIELDS
+        p = People(4)
+        p.add_many(4)
+        real, calls = spill.regrow, {"n": 0}
+
+        def fail_second(old, cap, fill=0):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError(errno.ENOSPC, "no space")
+            return real(old, cap, fill)
+        spill.regrow = fail_second
+        try:
+            with self.assertRaises(OSError):
+                p.add_many(1)
+        finally:
+            spill.regrow = real
+        self.assertEqual({len(getattr(p, f)) for f in FIELDS}, {4})       # (8 and 4 before)
+        self.assertEqual(p.n, 4)
+        ids = p.add_many(1)
+        p.sex[ids] = 1                                                    # (IndexError before)
+
+    def test_4_restoring_the_polity_log_holds_one_decoded_array_at_a_time(self):
+        import weakref
+        from origins.sim import minorlog, polity
+        refs, alive_when_read = [], []
+
+        def give(shape, dtype):
+            def f():
+                alive_when_read.append(sum(r() is not None for r in refs))   # decoded arrays held at this read
+                x = np.zeros(shape, dtype)
+                refs.append(weakref.ref(x))
+                return x
+            return f
+        g = polity.PolityLog.from_arrays(give((1000, 10), np.int64), give((1000, 2), np.float64))
+        self.assertEqual(len(g), 1000)
+        self.assertEqual(alive_when_read, [0, 0])           # (the whole-number bank still held before: [0, 1])
+        a = np.arange(400_000, dtype=np.int32)
+        self.assertTrue(np.shares_memory(minorlog._whole(a, "x"), a))    # (a second 1.6 MB bank before)

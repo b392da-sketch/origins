@@ -63,8 +63,11 @@ class People:
         cap = len(self.alive)
         while cap < need:
             cap *= 2
-        for f, dt in FIELDS.items():
-            setattr(self, f, spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1))
+        # every column grown first, then all set together: a failure part-way (a full disk) leaves the table as it
+        # was, never some columns longer than others (Codex review 047, finding 3)
+        grown = {f: spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1) for f in FIELDS}
+        for f, a in grown.items():
+            setattr(self, f, a)
 
     def add_many(self, k: int) -> np.ndarray:
         if self.n + k > len(self.alive):

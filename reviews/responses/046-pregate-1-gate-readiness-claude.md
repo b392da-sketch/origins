@@ -120,3 +120,19 @@ Each, and the first-contact count, must reach half the histories. The report pri
 **4. An unrequested duplicate made the gate incomplete. Confirmed; fixed.** Only a requested history recorded twice counts as missing. An unrequested one, duplicated or not, is left out and named. The test is Codex's case.
 
 The full suite passes (373 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`.
+
+## After Codex's second recheck (3 December 2026)
+
+Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review046Recheck2`; each failed on `6a27d96`.
+
+**1. A daughter could miss what her mother learned earlier in the same tick. Confirmed; fixed by recording where each band began.** Learning from migrants and marriages happens inside `fission_and_merge`, so no fixed point in the tick is right for every split.
+- **The record:** every band now records `founded_ev`, the number of events recorded before it was founded (`World.new_band`). It is kept on living bands and in the packed columns, and older saves load it as −1.
+- **The copy:** `transmission` copies the mother's records at exactly that place among the events. Bands from older saves keep the start-of-tick rule.
+- **What it touches:** nothing in the simulation reads the field, so events and their hashes are unchanged. The saved bands, and so the digest, now include it.
+- **The tests:**
+  - **Codex's shape:** the mother adopts from migrants, then splits in the same tick, with no event. The daughter holds (`others`, 1), and an adoption from her has two hops (`None` before).
+  - **Older saves:** a packed band saved without the column loads with −1.
+
+**2. A log cut under an earlier limit restored as whole. Confirmed; fixed.** `polity_log_coverage.truncated` is now true when the log is at its limit or has ever folded rows out, under any limit. The test cuts a log at two rows, restores it under today's limit and builds the record: it reports truncated, from year 30 (false before).
+
+SUITE047
