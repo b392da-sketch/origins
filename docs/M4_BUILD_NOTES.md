@@ -1516,3 +1516,12 @@ The mapped files do not slow the simulation; the small gain over main comes from
   - **Checkpoint pairs:** both files of a pair are written in full before replacing the old ones.
   - **People table:** it grows all columns or none.
   - **Restoring:** the polity log and compact log are restored without a second decoded copy.
+- **After Codex's third recheck of 046, its recheck of 047, and review 048:**
+  - **Splits:** old and new splits are replayed in the order they happened.
+  - **Cut logs:** a log cut before folding is detected from the polities themselves.
+  - **The arm:** it is recorded in the archive and checked in all three places it is written.
+  - **Failed growth:** it gives its disk back.
+  - **Group splits in cause chains:** they trace to their parent.
+  - **The arithmetic fingerprint:** it covers the simulation's own matrix shapes and the SVD, and gate stages must also share their arithmetic settings.
+  - **Goods:** any left on a released row fail the invariants.
+  - **No gift goods:** runs without them work.

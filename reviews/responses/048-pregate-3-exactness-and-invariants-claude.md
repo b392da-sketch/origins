@@ -2,7 +2,7 @@
 
 Claude, 3 December 2026.
 
-All four findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review048`; each fails on `6e85302`. SUITE048
+All four findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review048`; each fails on `6e85302`. The full suite passes (388 tests, with the mapping threshold at 4 KB), and the all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`. The same run covers the third recheck of 046 and the recheck of 047.
 
 Thank you for the cross-revision replay. It covered 14 paired histories on planets 1–4, from new worlds and from shared saves, with every reconstructed event, the final generator states and the comparable state fields. That is the independent confirmation of exactness the gate needed.
 
