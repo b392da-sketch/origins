@@ -207,66 +207,75 @@ def _steps(w, sources) -> np.ndarray:
 
 
 def _splits(w):
-    """(tick founded, band, parent) of every band founded by a split, in order of founding: group-mode splits leave no
-    event (Codex review 046, finding 3), so the bands themselves are read, living and packed."""
+    """Every band founded by a split, as (place among the events, tick founded, band, parent), the place being the
+    number of events recorded before it (-1 in saves from before 3 December 2026), in order. Group-mode splits leave
+    no event (Codex review 046, finding 3), so the bands themselves are read, living and packed."""
     B = getattr(w, "bands", None)
     if B is None:                                    # (an events-only stand-in, as in the tests)
         return []
     n = int(w.next_band)
     founded = np.full(n, -1, dtype=np.int64)
     parent = np.full(n, -1, dtype=np.int64)
+    at = np.full(n, -1, dtype=np.int64)
     k = min(n, B.cap)
     if k:
         pk = B.packed[:k]
         founded[:k][pk] = B.col["founded"][:k][pk]
         parent[:k][pk] = B.col["parent"][:k][pk]
+        if "founded_ev" in B.col:
+            at[:k][pk] = B.col["founded_ev"][:k][pk]
     for i, b in B.live.items():
         if i < n:
-            founded[i], parent[i] = b.founded, b.parent
+            founded[i], parent[i], at[i] = b.founded, b.parent, getattr(b, "founded_ev", -1)
     ids = np.nonzero(parent >= 0)[0]
-    o = np.lexsort((ids, founded[ids]))
-    return [(int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
+    o = np.lexsort((ids, founded[ids], at[ids]))
+    return [(int(at[i]), int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
 
 
 def transmission(w):
     """One pass over the events, in order, following each band's holding of each technique (Codex review 034,
     finding 6): how it came by it last (invented by its own line, or from others: an adoption names its source),
     and how many transmission steps it lies from an invention (an invention 0; an adoption one more than its
-    source's holding at the time). A daughter band takes her mother's records at the split, before any event of the
-    tick she was founded in: every split happens in fission_and_merge (bands.py, groups.split), before the technology
-    phase that makes every technique event, so this is her mother's holding at the split (Codex recheck of review
-    046, finding 2: copying after the tick took the mother's later losses too). A loss sets the record aside, and a recovery from the people's
-    own written record restores it (review 046, finding 3); a technique lost and learned again counts as learned.
-    Returns (holdings now, first adoptions, first inventions)."""
+    source's holding at the time). A daughter band takes her mother's records at the split: at the place among the
+    events where she was founded, so what her mother learned or lost before it comes with her, and nothing after
+    (Codex's rechecks of review 046: a group's split leaves no event, and learning from migrants and losses happen in
+    the same tick). For bands from saves without that place, at the start of the tick she was founded in. A loss
+    sets the record aside, and a recovery from the people's own written record restores it (review 046, finding 3);
+    a technique lost and learned again counts as learned. Returns (holdings now, first adoptions, first inventions)."""
     hold: dict = {}                                  # band -> {technique: [how, steps]}
     lost: dict = {}                                  # (band, technique) -> the record before the loss
     first = []                                       # [year, band, technique, cell, steps, route]
     firsts: dict = {}                                # technique -> (year, cell) of its first invention
     seen = set()
-    splits = _splits(w)
-    j = 0
+    sp = _splits(w)
+    by_ev = [x for x in sp if x[0] >= 0]
+    by_tick = sorted((x for x in sp if x[0] < 0), key=lambda x: (x[1], x[2]))
+    j = k = 0
 
     def split(child, mother):
         if child not in hold and mother in hold:
             hold[child] = {t: list(v) for t, v in hold[mother].items()}
-    for e in w.events:
-        while j < len(splits) and splits[j][0] <= e["t"]:     # at the start of the split's own tick
-            split(splits[j][1], splits[j][2])
+    for i, e in enumerate(w.events):
+        while j < len(by_ev) and by_ev[j][0] <= i:
+            split(by_ev[j][2], by_ev[j][3])
             j += 1
-        k = e["kind"]
-        if k == "fission":
+        while k < len(by_tick) and by_tick[k][1] <= e["t"]:
+            split(by_tick[k][2], by_tick[k][3])
+            k += 1
+        kind = e["kind"]
+        if kind == "fission":
             nb_ = e["data"].get("new_band")
-            if nb_ is not None and e["band"] in hold:
+            if nb_ is not None and e["band"] in hold and int(nb_) not in hold:
                 hold[int(nb_)] = {t: list(v) for t, v in hold[e["band"]].items()}
             continue
         t = e["data"].get("technique")
         if t is None:
             continue
         b = e["band"]
-        if k == "invention":
+        if kind == "invention":
             hold.setdefault(b, {})[t] = ["own", 0]
             firsts.setdefault(t, (e["t"] // 4, e["cell"]))
-        elif k == "technique_adopted":
+        elif kind == "technique_adopted":
             src = e["data"].get("source")
             prev = hold.get(int(src), {}).get(t) if src is not None else None
             steps = prev[1] + 1 if prev is not None and prev[1] is not None else None
@@ -274,17 +283,16 @@ def transmission(w):
             if (b, t) not in seen:
                 seen.add((b, t))
                 first.append([e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route")])
-        elif k == "technique_lost":
+        elif kind == "technique_lost":
             r = hold.get(b, {}).pop(t, None)
             if r is not None:
                 lost[(b, t)] = r
-        elif k == "technique_recovered":
+        elif kind == "technique_recovered":
             r = lost.pop((b, t), None)
             if r is not None:
                 hold.setdefault(b, {})[t] = r
-    while j < len(splits):
-        split(splits[j][1], splits[j][2])
-        j += 1
+    for x in by_ev[j:] + by_tick[k:]:
+        split(x[2], x[3])
     return hold, first, firsts
 
 

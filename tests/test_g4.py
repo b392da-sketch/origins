@@ -666,3 +666,53 @@ class Review046Recheck1(unittest.TestCase):
         self.assertIn("NOT MEASURED", cut)                  # (FAIL before: no collapse seen in the cut rows)
         self.assertNotIn("| FAIL |", cut)
         self.assertNotIn("NOT MEASURED", whole)
+
+
+class Review046Recheck2(unittest.TestCase):
+    """Codex's second recheck of review 046: each test failed on main 6a27d96."""
+
+    def test_1_a_daughter_takes_what_her_mother_learned_earlier_in_the_same_tick(self):
+        from origins.sim import technology as T
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        bs = w.living_bands()
+        src, mother = bs[0], bs[1]
+        t0 = T.KEYS[0]
+        w.event("invention", cell=src.cell, band=src.id, technique=t0, causes=[{"note": "x"}])
+        w.t += 1
+        # in one tick: the mother learns from migrants, then splits (a group's split: no event)
+        w.event("technique_adopted", cell=mother.cell, band=mother.id, technique=t0, source=src.id,
+                route="migrants", causes=[{"note": "x"}])
+        nb = w.new_band(mother.cell, parent=mother.id)
+        w.t += 1
+        c = next(b for b in w.living_bands() if b.id not in (src.id, mother.id, nb.id))
+        w.event("technique_adopted", cell=c.cell, band=c.id, technique=t0, source=nb.id, causes=[{"note": "x"}])
+        hold, first, _ = g4.transmission(w)
+        self.assertEqual(hold[nb.id][t0], ["others", 1])
+        self.assertEqual([r[4] for r in first if r[1] == c.id], [2])     # (None before)
+
+    def test_2_a_log_cut_under_an_earlier_limit_is_reported_cut(self):
+        from origins import persist
+        from origins.sim import polity
+        from gates import g2, g3
+        w = World.new(1, 1, generate(1))
+        g = polity.PolityLog()
+        g.limit = 2
+        for y in (10, 20, 30, 40):
+            g.append([y, 1, 3, 100, 1, 1.0, 2.0, 0, 2, 5, 1, 0])
+        del g[:-2]
+        w.polity_log = g
+        w2 = persist.from_bytes(persist.to_bytes(w), w.planet)          # restored under today's limit
+        self.assertGreater(w2.polity_log.limit, 2)
+        rec = g3.finish(w2, 1, 1, 0.0, g2.new_probe(), True, write=False)
+        self.assertTrue(rec["polity_log_coverage"]["truncated"])         # (False before)
+        self.assertEqual(rec["polity_log_coverage"]["from_year"], 30)
+
+    def test_bands_saved_before_the_new_field_load(self):
+        from origins.state import Bands
+        B = Bands()
+        d = {"packed": np.array([True]), "trail": np.zeros((1, 3, 2), np.int64), "trail_n": np.zeros(1, np.int8)}
+        d.update({"c_" + k: np.zeros(1, dtype=v.dtype) for k, v in B.col.items() if k != "founded_ev"})
+        d.update({"s_" + k: np.zeros(1, np.int32) for k in B.code})
+        B.load_arrays(d, [""])
+        self.assertEqual(B[0].founded_ev, -1)

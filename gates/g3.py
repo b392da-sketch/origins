@@ -94,7 +94,10 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     rec["after_first"] = after_first()
     pl = w.polity_log
     # the polity log keeps its newest 3,000,000 rows (polity.yearly): say how far back it reaches (Codex review 037)
-    rec["polity_log_coverage"] = {"rows": len(pl), "truncated": len(pl) >= polity.PolityLog.LIMIT,
+    # cut if it is at its limit, or if rows have ever been folded out of it, under any earlier limit too (Codex's
+    # second recheck of review 046, finding 2: a checkpoint cut under the old limit restored as "whole")
+    rec["polity_log_coverage"] = {"rows": len(pl), "truncated": len(pl) >= polity.PolityLog.LIMIT
+                                  or bool(getattr(pl, "folded", {})),
                                   "from_year": int(pl[0][0]) if pl else None}
     # every polity's whole life, including years the log no longer holds (Codex review 046, finding 6)
     rec["polity_lifetimes_fields"] = ["polity"] + polity.PolityLog.FOLD_FIELDS[1:]

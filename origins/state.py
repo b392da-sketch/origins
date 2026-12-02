@@ -122,12 +122,15 @@ class Band:
     village_since: int = -1
     farming_since: int = -1     # when this people (or the people it split from) first lived mainly by farming
     farm_years: int = 0
+    founded_ev: int = -1        # events recorded before this band was founded: where among the events it began, for
+    #                             the gate's provenance (a group's split leaves no event; Codex 2nd recheck of 046)
 
 
 _NUM = [("cell", np.int32), ("founded", np.int32), ("parent", np.int32), ("leader", np.int64),
         ("store", np.float64), ("last_ratio", np.float64), ("margin", np.float64), ("ended", np.int32),
         ("group", np.int32), ("fold_tick", np.int32), ("group_deaths", np.int64), ("language", np.int32),
-        ("village", np.bool_), ("village_since", np.int32), ("farming_since", np.int32), ("farm_years", np.int32)]
+        ("village", np.bool_), ("village_since", np.int32), ("farming_since", np.int32), ("farm_years", np.int32),
+        ("founded_ev", np.int64)]
 _STR = ["last_move", "mode", "group_name"]
 TRAIL_KEEP = 3
 
@@ -254,7 +257,10 @@ class Bands:
             self.trail[:n] = d["trail"]
             self.trail_n[:n] = d["trail_n"]
             for k in self.col:
-                self.col[k][:n] = d["c_" + k]
+                if "c_" + k in d:
+                    self.col[k][:n] = d["c_" + k]
+                else:                                  # a column added since the save was made
+                    self.col[k][:n] = -1 if k == "founded_ev" else 0
             for k in self.code:
                 self.code[k][:n] = d["s_" + k]
         self.strings = list(strings) or [""]
@@ -473,6 +479,7 @@ class World:
     # ----------------------------------------------------------------- bands
     def new_band(self, cell: int, parent: int = -1, leader: int = -1) -> Band:
         b = Band(self.next_band, int(cell), self.t, parent, leader)
+        b.founded_ev = len(self.events)                   # its place among the events (gate provenance)
         b.trail.append((self.t, int(cell)))
         if parent >= 0:
             b.language = self.bands[parent].language
