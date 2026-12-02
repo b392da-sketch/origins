@@ -173,9 +173,43 @@ def _jsonable(x):
     return x
 
 
+_ARITH = []
+
+
+def arithmetic() -> str:
+    """A fingerprint of the floating-point arithmetic this process does (Codex recheck of review 044): fixed inputs
+    through the operations whose last bits differ between processors, NumPy's code paths and OpenBLAS's kernels and
+    thread counts (exp, log, arccos, arctan2, tanh, sin, powers, and matrix-vector products of the sizes the simulation
+    uses and larger). Two processes with the same fingerprint computed these identically; a history continued under a
+    different fingerprint may diverge."""
+    if not _ARITH:
+        import hashlib
+        r = np.random.default_rng(20261202)                  # its own generator: no simulation stream is touched
+        x = r.random(4099) * 7 + 1e-3
+        u = r.random(4099) * 2 - 1
+        m = r.random((50, 12000))
+        v = r.integers(0, 40, 12000).astype(np.float64)
+        bands = r.random((60000, 12))
+        h = hashlib.sha256()
+        for a in (np.exp(-x), np.log(x), np.arccos(u), np.arctan2(u, x), np.tanh(u * 3), np.sin(x), np.cos(x),
+                  np.power(x, 1.7), np.sqrt(x), m @ v, bands @ r.random(12), r.random((300, 3)) @ r.random((3, 400))):
+            h.update(np.ascontiguousarray(a, dtype=np.float64).tobytes())
+        _ARITH.append(h.hexdigest()[:16])
+    return _ARITH[0]
+
+
+def numeric_settings() -> dict:
+    """The settings that choose the arithmetic (for diagnosis; the fingerprint is what is compared)."""
+    import os
+    keys = ("NPY_ENABLE_CPU_FEATURES", "NPY_DISABLE_CPU_FEATURES", "OPENBLAS_CORETYPE", "OPENBLAS_NUM_THREADS",
+            "OMP_NUM_THREADS")
+    return {k: os.environ.get(k, "") for k in keys}
+
+
 def environment() -> dict:
     import platform
-    return {"python": platform.python_version(), "numpy": np.__version__}
+    return {"python": platform.python_version(), "numpy": np.__version__, "arith": arithmetic(),
+            "numeric": numeric_settings()}
 
 
 def to_bytes(w: World, fast: bool = False) -> bytes:
@@ -439,10 +473,16 @@ def from_file(src, planet=None) -> World:
         w = World(planet, meta["run_seed"])
         saved_env = meta.get("env")
         w.load_warning = ""
-        if saved_env and saved_env != environment():
+        now = environment()
+        if saved_env and (saved_env.get("python"), saved_env.get("numpy")) != (now["python"], now["numpy"]):
             w.load_warning = (f"saved with Python {saved_env['python']} / NumPy {saved_env['numpy']}, now running "
-                              f"{environment()['python']} / {environment()['numpy']}: the world continues normally, but its "
+                              f"{now['python']} / {now['numpy']}: the world continues normally, but its "
                               f"future may differ slightly from the same save continued on the original versions")
+        elif saved_env and saved_env.get("arith") not in (None, now["arith"]):
+            w.load_warning = (f"saved where the floating-point arithmetic differed (fingerprint {saved_env['arith']}, "
+                              f"settings {saved_env.get('numeric', {})}; now {now['arith']}, {now['numeric']}): the world "
+                              f"continues normally, but its future may differ slightly from the same save continued "
+                              f"where it was made (Codex recheck of review 044)")
         w.t = meta["t"]
         w.counts = meta["counts"]
         w.ledger = meta["ledger"]

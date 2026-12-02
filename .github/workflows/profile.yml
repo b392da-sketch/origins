@@ -29,6 +29,10 @@ permissions:
 env:
   NPY_ENABLE_CPU_FEATURES: "X86_V3"
   OPENBLAS_CORETYPE: "Haswell"
+  # and one thread (Codex recheck of review 044): OpenBLAS splits a product differently across threads, and the
+  # results differ in the last bits
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
 
 jobs:
   profile:

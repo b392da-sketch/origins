@@ -34,6 +34,10 @@ env:
   # 6,000). Every standard runner has AVX2 (x86-64-v3): NumPy uses only that, and OpenBLAS its Haswell kernels.
   NPY_ENABLE_CPU_FEATURES: "X86_V3"
   OPENBLAS_CORETYPE: "Haswell"
+  # and one thread (Codex recheck of review 044): OpenBLAS splits a product differently across threads, and the
+  # results differ in the last bits
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
 jobs:
   plan:
     runs-on: ubuntu-latest

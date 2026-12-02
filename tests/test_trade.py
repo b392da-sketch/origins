@@ -1424,3 +1424,49 @@ class Review044(unittest.TestCase):
             farming.quality(np.full(9, i / 1e4, dtype=np.float32))
         self.assertLessEqual(len(farming._QCACHE), 10_000)
         farming._QCACHE.clear()
+
+
+class Review044Recheck(unittest.TestCase):
+    """Codex's recheck of review 044: each test failed on main cba3843."""
+
+    def test_1_both_workflows_run_openblas_on_one_thread(self):
+        import yaml
+        for f in (".github/workflows/gate.yml", ".github/workflows/profile.yml"):
+            env = yaml.safe_load(open(f))["env"]
+            self.assertEqual(env.get("OPENBLAS_NUM_THREADS"), "1", f)
+            self.assertEqual(env.get("OMP_NUM_THREADS"), "1", f)
+            self.assertEqual(env.get("NPY_ENABLE_CPU_FEATURES"), "X86_V3", f)
+
+    def test_2_a_save_from_other_arithmetic_warns_and_a_gate_stage_stops(self):
+        from origins import persist
+        from gates import g4
+        w = World.new(1, 1, generate(1))
+        data = persist.to_bytes(w)
+        self.assertEqual(persist.from_bytes(data, w.planet).load_warning, "")
+        mine = persist.arithmetic()
+        persist._ARITH[:] = ["0123456789abcdef"]           # as if restored where the arithmetic differs
+        try:
+            self.assertIn("arithmetic differed", persist.from_bytes(data, w.planet).load_warning)
+            with self.assertRaises(RuntimeError):
+                g4._same_arithmetic([{"arith": mine, "from_year": 0}], {"arith": persist.arithmetic()}, "w1 s1")
+        finally:
+            persist._ARITH[:] = [mine]
+        g4._same_arithmetic([{"arith": mine, "from_year": 0}, {"from_year": 5}], {"arith": mine}, "w1 s1")
+        from gates.g0 import _env
+        self.assertEqual(_env()["arith"], mine)
+        self.assertIn("OPENBLAS_NUM_THREADS", _env()["numeric"])
+
+    def test_3_the_partnership_pass_makes_no_receipts_table_with_no_gift_goods(self):
+        old = (P.GIFT_GOODS, P.PARTNER_FORM)
+        P.GIFT_GOODS, P.PARTNER_FORM = (), 0.0
+        try:
+            w = World.new(1, 1, generate(1))
+            a = w.living_bands()[0]
+            b = w.new_band(a.cell, parent=a.id)
+            trade._link(w, a.id, b.id)
+            w.trade_in = None
+            trade.partnerships_yearly(w, w.living_bands())
+            self.assertEqual(trade.partners(w, a.id), [b.id])
+            self.assertIsNone(w.trade_in)
+        finally:
+            P.GIFT_GOODS, P.PARTNER_FORM = old

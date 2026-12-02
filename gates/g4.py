@@ -466,6 +466,16 @@ def _disk_free(ckpt=None):
     return ", ".join(f"{'/'.join(n)} {f:.0f} GB free" for n, f in out)
 
 
+def _same_arithmetic(stages, env, name):
+    """A history continues only where the floating-point arithmetic is that of its earlier stages (Codex recheck of
+    review 044): a stage on a machine or setting that computes differently would diverge silently, so it stops."""
+    for st in stages:
+        if "arith" in st and st["arith"] != env["arith"]:
+            raise RuntimeError(f"{name}: this stage's arithmetic (fingerprint {env['arith']}, settings "
+                               f"{env.get('numeric')}) differs from the stage from year {st.get('from_year')} "
+                               f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
+
+
 def worker(jobs, budget, ckpt: Path, arm: str):
     from origins import engine, params, persist
     from origins.state import World
@@ -495,7 +505,9 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             spent, pr = 0.0, g2.new_probe()
             pr["arm"] = arm
         from gates.g0 import _env
-        pr.setdefault("stage_envs", []).append({**_env(), "from_year": int(w.year)})   # each stage's machine (review 040)
+        env = {**_env(), "from_year": int(w.year)}
+        _same_arithmetic(pr.get("stage_envs", []), env, f"w{ws} s{rs}{tag}")
+        pr.setdefault("stage_envs", []).append(env)       # each stage's machine (review 040)
         _PR["pr"] = pr
         import resource
         while not g3.done(w):
