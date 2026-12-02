@@ -119,4 +119,4 @@ Each, and the first-contact count, must reach half the histories. The report pri
 
 **4. An unrequested duplicate made the gate incomplete. Confirmed; fixed.** Only a requested history recorded twice counts as missing. An unrequested one, duplicated or not, is left out and named. The test is Codex's case.
 
-SUITE2
+The full suite passes (373 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`.

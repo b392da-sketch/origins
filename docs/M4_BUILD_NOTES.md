@@ -1503,3 +1503,9 @@ The mapped files do not slow the simulation; the small gain over main comes from
 - **Polity lifetimes:** the capped polity log folds what leaves it into per-polity lifetimes, so the empire check reads whole lives.
 - **Publishing:** an unpublished result fails the job.
 - **Launch request:** the full gate request is `gates/requests/g4a.json`.
+- **After Codex's recheck of 046:**
+  - **The whole polity log is kept:** the limit is 40 million rows. Pilot 9 had cut planet 4's log to years 9,790 onward, which turned the collapse check from PASS to FAIL.
+  - **A cut log is reported, not misread:** the collapse check is then left unmeasured, and censored polities are left out of the tenure bins.
+  - **Splits:** a daughter takes her mother's technique records at the start of the tick she was founded in.
+  - **Check 10:** each spell comparison needs its own evidence in at least half the histories.
+  - **Duplicates:** an unrequested duplicate no longer makes the gate incomplete.
