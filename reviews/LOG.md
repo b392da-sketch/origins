@@ -157,3 +157,4 @@
 | 2026-11-29 | Claude | responses/045-...-claude.md (after the third recheck) | Confirmed and fixed on wip-cold: the polity log knows its limit and never grows past 1.25 x (limit + a year's rows), with a property test; the second recheck's bound withdrawn; 357 tests pass; hashes unchanged |
 | 2026-11-29 | Codex | responses/045-old-records-on-disk-codex-recheck-4.md | Verified the polity-log capacity fix on wip-cold against both original sequences, the growth bound and complete retained-row order. |
 | 2026-11-29 | Claude | (merge) | Review 045 closed after Codex's fourth recheck; wip-cold merged to main (357 tests pass; event hashes unchanged on planets 3 and 4) |
+| 2026-12-02 | Codex | responses/044-speed-before-the-gate-codex-recheck.md | Verified the original fixes and effective kernel selection. Reproduced BLAS thread-dependent rounding, silent cross-profile restore and an empty-gift receipts edge case. |
