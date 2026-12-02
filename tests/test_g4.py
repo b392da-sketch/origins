@@ -459,3 +459,131 @@ class Review037(unittest.TestCase):
 
         got = sorted(g3.disease_spells(dz.RowLog(rows).array(), 3, dz.LOG_DEATHS))
         self.assertEqual(got, want)
+
+
+from pathlib import Path                                               # noqa: E402
+from origins.state import World                                        # noqa: E402
+from origins.worldgen import generate                                  # noqa: E402
+
+
+class Review046(unittest.TestCase):
+    """Codex review 046 (second pre-gate review, part 1): each test failed on main 8ec0a29."""
+
+    def test_1_a_history_ending_in_its_last_funded_year_is_finished_not_checkpointed(self):
+        import tempfile
+        from gates import g3, g4
+        d = Path(tempfile.mkdtemp())
+        out, done = g4.OUT, g3.done
+        calls = {"n": 0}
+
+        def ends_after_one_year(w):
+            calls["n"] += 1
+            return calls["n"] > 1
+        g4.OUT, g3.done = d / "out", ends_after_one_year
+        try:
+            g4.worker([(1, 1)], 0.0, d, "")                 # no time at all: the budget is already spent
+        finally:
+            g4.OUT, g3.done = out, done
+        self.assertTrue((d / "out" / "run_w1_s1.json").exists())
+        self.assertFalse((d / "w1_s1.zip").exists())
+
+    def test_2_a_record_is_built_after_extinction(self):
+        import tempfile
+        from origins import engine
+        from origins.sim import bands
+        from gates import g0, g2, g4
+        w = World.new(1, 1, g0._planet(1))
+        engine.step(w, 8)
+        w.people.alive[:] = False
+        w.people_changed()
+        for b in list(w.living_bands()):
+            bands.end_band(w, b, "test", log=False)
+        out = g4.OUT
+        g4.OUT = Path(tempfile.mkdtemp())
+        try:
+            g4.finish(w, 1, 1, 0.0, g2.new_probe(), "_x")
+            self.assertTrue((g4.OUT / "run_w1_s1_x.json").exists())
+        finally:
+            g4.OUT = out
+
+    def test_3_provenance_follows_silent_splits_and_recoveries(self):
+        from origins.sim import technology as T
+        from gates import g0, g4
+        w = World.new(1, 1, g0._planet(1))
+        a = w.living_bands()[0]
+        t0 = T.KEYS[0]
+        w.event("invention", cell=a.cell, band=a.id, technique=t0, causes=[{"note": "x"}])
+        w.t += 1
+        nb = w.new_band(a.cell, parent=a.id)                 # a group's split: no fission event
+        w.t += 1
+        w.event("technique_lost", cell=nb.cell, band=nb.id, technique=t0, causes=[{"note": "x"}])
+        w.event("technique_recovered", cell=nb.cell, band=nb.id, technique=t0, causes=[{"note": "x"}])
+        w.t += 1
+        c = next(b for b in w.living_bands() if b.id not in (a.id, nb.id))
+        w.event("technique_adopted", cell=c.cell, band=c.id, technique=t0, source=nb.id, causes=[{"note": "x"}])
+        hold, first, _ = g4.transmission(w)
+        self.assertEqual(hold[nb.id][t0], ["own", 0])        # (none before: the split left no record)
+        self.assertEqual([r[4] for r in first if r[1] == c.id], [1])
+
+    def test_4_checks_need_their_evidence(self):
+        # check 7: four distances per good leave it unmeasured (undefined, not failed); one good alone is not enough
+        four = {"goods_sources": ["fine_stone", "salt", "shell"],
+                "goods_falloff": {g: {str(k): [3, 1.0 / (k + 1)] for k in range(4)} for g in ("fine_stone", "salt", "shell")}}
+        self.assertIsNone(R.goods_flag(four))                   # (FAIL before)
+        stone = {"goods_sources": ["fine_stone", "salt", "shell"],
+                 "goods_falloff": {"fine_stone": {str(j): [3, 1.0 / (j + 1)] for j in range(6)}}}
+        self.assertIsNone(R.goods_flag(stone))                  # (PASS before)
+        stone["goods_sources"] = ["fine_stone"]                 # a planet with only fine stone's source
+        self.assertTrue(R.goods_flag(stone))
+        # check 9: one dry irrigated cell leaves the history unmeasured
+        cells = [[i, 1, 1.0, 0.0, 1.0 - i * 0.05, 1.0, 0.5, 1.0, 1.0 - 0.02 * i, 20 + i, 0, 0, 0, None, 0, 800]
+                 for i in range(12)]
+        cells += [[100 + i, 1, 1.0, 0.0, 1.0 - i * 0.05, 1.0, 0.5, None, None, 0, 0, 0, 0, 0.1 * i, 20 + i, 800]
+                  for i in range(12)]
+        ev = {"land_hunger": 1, "land_move": 1}
+        self.assertTrue(R.land_flag({"land_cells": cells, "land_events": ev}))
+        one_dry = cells + [[500, 1, 1.0, 0.0, 1.0, 1.0, 0.5, None, None, 0, 5, 0, 0, None, 0, 300]]
+        self.assertIsNone(R.land_flag({"land_cells": one_dry, "land_events": ev}))   # (PASS before)
+
+    def test_5_one_record_per_requested_history(self):
+        from gates import g4_report as R
+        a = {"status": "completed", "world_seed": 1, "run_seed": 1}
+        b = {"status": "completed", "world_seed": 2, "run_seed": 1}
+        keep, dup, extra = R.select([a, dict(a), b, {"status": "completed", "world_seed": 9, "run_seed": 9}],
+                                    {"w1_s1", "w2_s1"})
+        self.assertEqual(dup, ["w1_s1"])
+        self.assertEqual(extra, ["w9_s9"])
+        self.assertEqual([R._ident(r) for r in keep], ["w2_s1"])
+        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "gate.yml").read_text()
+        self.assertIn("uniq -d", wf)
+
+    def test_6_a_polity_keeps_its_whole_life_when_the_log_is_cut(self):
+        from origins import persist
+        from origins.sim import polity
+        g = polity.PolityLog()
+        g.limit = 3
+        for y in (10, 60, 70, 80):
+            g.append([y, 1, 3, 100, 1, 1.0, 2.0, 0, 2, 5, 2, 1])
+        del g[:-3]
+        life = {r[0]: r for r in g.lifetimes()}
+        self.assertEqual(life[1][1:4], [10, 80, 4])          # (60 to 80 before)
+        self.assertTrue(life[1][5])
+        w = World.new(1, 1, generate(1))
+        w.polity_log = g
+        w2 = persist.from_bytes(persist.to_bytes(w), w.planet)
+        self.assertEqual(w2.polity_log.lifetimes(), g.lifetimes())
+
+    def test_7_results_not_published_fail_the_job(self):
+        import os
+        import subprocess
+        import tempfile
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "git"), "w") as f:
+            f.write('#!/bin/sh\ncase "$1" in push) exit 1;; *) exit 0;; esac\n')
+        os.chmod(os.path.join(d, "git"), 0o755)
+        sh = Path(__file__).resolve().parent.parent / "gates" / "push_results.sh"
+        r = subprocess.run(["bash", str(sh)], env={**os.environ, "PATH": d + os.pathsep + os.environ["PATH"]},
+                           capture_output=True, cwd=d)
+        self.assertEqual(r.returncode, 1)
+        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "gate.yml").read_text()
+        self.assertIn("push_results.sh || RC=5", wf)

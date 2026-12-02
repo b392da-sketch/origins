@@ -143,10 +143,80 @@ def roster(out: Path, recs):
 INCOMPLETE = {"flag": False}
 
 
+def _ident(r):
+    return f"w{r['world_seed']}_s{r['run_seed']}" + (f"_{r['arm']}" if r.get("arm") else "")
+
+
+def select(recs, exp):
+    """The completed records the checks use: one per history, and, with a request, only requested histories (Codex
+    review 046, finding 5: a duplicate or an unrequested record was counted beside a roster that said all was well).
+    Returns (records, duplicated names, unrequested names)."""
+    done = [r for r in recs if r.get("status") == "completed"]
+    seen, dup = {}, set()
+    for r in done:
+        k = _ident(r)
+        if k in seen:
+            dup.add(k)
+        seen.setdefault(k, r)
+    extra = sorted(k for k in seen if exp is not None and k not in exp)
+    keep = [r for k, r in seen.items() if k not in dup and (exp is None or k in exp)]
+    return keep, sorted(dup), extra
+
+
+def goods_flag(r, rf=None):
+    """Check 7's goods half for one history: every good whose source the planet has must be measured (five distances
+    or more and a defined correlation) and fall with distance; otherwise unmeasured, not failed or passed (Codex
+    review 046, finding 4)."""
+    fo = r.get("goods_falloff", {})
+    ok_goods = []
+    for g in r.get("goods_sources", ["fine_stone", "salt", "shell"]):
+        b = fo.get(g)
+        x = _spearman([int(k) for k in b], [b[k][1] for k in b]) if b and len(b) >= 5 else float("nan")
+        if not np.isnan(x) and rf is not None:
+            rf.setdefault(g, []).append(x)
+        ok_goods.append(None if np.isnan(x) else x < 0)
+    return all(ok_goods) if ok_goods and None not in ok_goods else None
+
+
+def land_flag(r, det=None):
+    """Check 9 for one history: yields, game and (where any dry land was irrigated) salt all measured and in the
+    expected direction, and land-linked hunger and moves or abandoned fields; otherwise unmeasured (review 046, 4)."""
+    cells = r.get("land_cells", [])
+    if not cells:
+        return None
+    # fields: 0 cell, 1 lived, 2 fertility, 3 salt, 4 slow game, 5 fast game, 6 forest, 7 crop factor first,
+    # 8 last, 9 years cropped, 10 years irrigated, 11 village years, 12 unbroken, 13 hunting pressure,
+    # 14 years hunted, 15 rain
+
+    def sign(x, positive):                     # an undefined correlation is unmeasured, not a failure
+        return None if np.isnan(x) else (x > 0 if positive else x < 0)
+    crop = [c for c in cells if c[9] >= 20 and c[7] is not None]
+    y_ok = None
+    if len(crop) >= 10:
+        y_s = sign(_spearman([c[9] for c in crop], [c[8] for c in crop]), False)
+        y_ok = None if y_s is None else bool(y_s and np.mean([c[8] < c[7] for c in crop]) > 0.5)
+    dry = [c for c in cells if c[10] > 0 and c[15] < 500]
+    s_ok = sign(_spearman([c[10] for c in dry], [c[3] for c in dry]), True) if len(dry) >= 5 else None
+    hunted = [c for c in cells if c[13] is not None and c[14] >= 20]
+    g_ok = sign(_spearman([c[13] for c in hunted], [c[4] for c in hunted]), False) if len(hunted) >= 10 else None
+    ev = r.get("land_events", {})
+    happened = ev.get("land_hunger", 0) > 0 and (ev.get("land_move", 0) + ev.get("land_abandoned", 0)) > 0
+    if det is not None:
+        det["yield"].append(y_ok)
+        det["salt"].append(s_ok)
+        det["game"].append(g_ok)
+    # salt is required where any dry land was irrigated: too few such cells leave the history unmeasured (one dry
+    # irrigated cell had passed with salt "in 0 of 0")
+    if y_ok is None or g_ok is None or (dry and s_ok is None):
+        return None
+    return bool(y_ok and g_ok and (s_ok if dry else True) and happened)
+
+
 def report(out: Path) -> str:
     recs = _load(out)
     exp, missing, inc = roster(out, recs)
-    allr = [r for r in recs if r.get("status") == "completed"]
+    allr, dup, extra = select(recs, None if exp is None else set(exp))
+    missing = sorted(set(missing) | set(dup))      # a history recorded twice is not counted: the gate is incomplete
     del recs
     runs = [r for r in allr if not r.get("arm")]
     arms = {}
@@ -166,6 +236,10 @@ def report(out: Path) -> str:
             + ". The checks below cover only the completed histories and are not a gate verdict.\n")
     else:
         add(f"Roster: all {len(exp)} requested histories completed.\n")
+    if dup:
+        add(f"**Recorded more than once, left out and counted as missing:** {', '.join(dup)}.\n")
+    if extra:
+        add(f"**Not in the request, left out:** {', '.join(extra)}.\n")
     add(f"Main histories: {n} on {len(sorted({r['world_seed'] for r in runs}))} planets. Arms: "
         + (", ".join(f"{a} {len(v)}" for a, v in sorted(arms.items())) or "none")
         + ". All rates are tunable starting values (origins/params.py), not measurements.\n")
@@ -254,15 +328,20 @@ def report(out: Path) -> str:
 
     # 6 knock-out (finding 5): the approved rule on all histories, and the paired change as a robustness check
     knock = arms.get("nopop", [])
-    mk = _med([invention_rho(r, 3)[0] for r in knock])
+    rk6 = [invention_rho(r, 3)[0] for r in knock]
+    meask = [x for x in rk6 if not np.isnan(x)]
+    mk = _med(meask)
     pair = {(r["world_seed"], r["run_seed"]): invention_rho(r, 3)[0] for r in runs}
-    diffs = [invention_rho(r, 3)[0] - pair[(r["world_seed"], r["run_seed"])] for r in knock
+    diffs = [x - pair[(r["world_seed"], r["run_seed"])] for r, x in zip(knock, rk6)
              if (r["world_seed"], r["run_seed"]) in pair]
+    diffs = [d for d in diffs if not np.isnan(d)]          # pairs with both sides defined (Codex review 046, 4)
     ok6 = None
-    if knock and not np.isnan(mk) and not np.isnan(m2):
+    # each arm measured in at least half its histories, as for every check (review 046, finding 4)
+    if knock and ok2 is not None and len(meask) >= MIN_COVERAGE * len(knock):
         ok6 = bool(m2 > 0 and mk < KNOCK_SHARE * m2)
     checks.append(("6. Knock-out: no population effect", ok6,
-                   (f"check 2's median with the population term off: {mk:.2f} ({len(knock)} histories), against "
+                   (f"check 2's median with the population term off: {mk:.2f} (measurable in {len(meask)} of "
+                    f"{len(knock)} histories), against "
                     f"{m2:.2f} with it (pass: below half, and the main arm's median positive); paired change on the "
                     f"same planet and seed: median {_med(diffs):+.2f} over {len(diffs)} pairs") if knock
                    else "no knock-out histories"))
@@ -270,16 +349,7 @@ def report(out: Path) -> str:
     # 7 trade follows supply and distance (finding 7)
     fl, hl, rf, rh = [], [], {}, []
     for r in runs:
-        fo = r.get("goods_falloff", {})
-        ok_goods = []
-        for g in ("fine_stone", "salt", "shell"):
-            b = fo.get(g)
-            if not b or len(b) < 4:
-                continue
-            x = _spearman([int(k) for k in b], [b[k][1] for k in b])
-            rf.setdefault(g, []).append(x)
-            ok_goods.append(x < 0)
-        fl.append(all(ok_goods) if ok_goods else None)
+        fl.append(goods_flag(r, rf))
         h = r.get("help_by_year", {})
         ys = [y for y, v in h.items() if v[0] > 0]                     # years with any band holding partners
         if len(ys) >= 20:
@@ -294,7 +364,8 @@ def report(out: Path) -> str:
     okh, th = _verdict(hl, n)
     ok7 = None if okf is None or okh is None else (okf and okh)
     checks.append(("7. Trade follows supply and distance", ok7,
-                   f"fine stone, salt and shell per person all fall with cell steps from their sources in {tf} "
+                   f"fine stone, salt and shell per person all fall with cell steps from their sources (each good "
+                   f"whose source the planet has, measured at 5+ distances) in {tf} "
                    f"(median Spearman: " + ", ".join(f"{g} {_med(v):.2f}" for g, v in rf.items())
                    + f"); among bands with partners, food given per band-season rises with the share short before "
                    f"help, year by year (zero years kept), in {th} (median Spearman {_med(rh):.2f}) (pass: both, most)"))
@@ -308,30 +379,7 @@ def report(out: Path) -> str:
     # 9 the land answers back (finding 3), as exposure, not cause (Ben, 20 November 2026)
     fl9, det = [], {"yield": [], "salt": [], "game": []}
     for r in runs:
-        cells = r.get("land_cells", [])
-        if not cells:
-            fl9.append(None)
-            continue
-        # fields: 0 cell, 1 lived, 2 fertility, 3 salt, 4 slow game, 5 fast game, 6 forest, 7 crop factor first,
-        # 8 last, 9 years cropped, 10 years irrigated, 11 village years, 12 unbroken, 13 hunting pressure,
-        # 14 years hunted, 15 rain
-        crop = [c for c in cells if c[9] >= 20 and c[7] is not None]
-        y_ok = (_spearman([c[9] for c in crop], [c[8] for c in crop]) < 0
-                and np.mean([c[8] < c[7] for c in crop]) > 0.5) if len(crop) >= 10 else None
-        dry = [c for c in cells if c[10] > 0 and c[15] < 500]
-        s_ok = (_spearman([c[10] for c in dry], [c[3] for c in dry]) > 0) if len(dry) >= 5 else None
-        hunted = [c for c in cells if c[13] is not None and c[14] >= 20]
-        g_ok = (_spearman([c[13] for c in hunted], [c[4] for c in hunted]) < 0) if len(hunted) >= 10 else None
-        ev = r.get("land_events", {})
-        happened = ev.get("land_hunger", 0) > 0 and (ev.get("land_move", 0) + ev.get("land_abandoned", 0)) > 0
-        parts = [p for p in (y_ok, g_ok) if p is not None]
-        if len(parts) < 2:
-            fl9.append(None)
-        else:
-            fl9.append(all(parts) and (s_ok is not False) and happened)
-        det["yield"].append(y_ok)
-        det["salt"].append(s_ok)
-        det["game"].append(g_ok)
+        fl9.append(land_flag(r, det))
     ok9, t9 = _verdict(fl9, n)
     cnt = lambda v: f"{sum(1 for x in v if x)} of {sum(1 for x in v if x is not None)}"   # noqa: E731
     checks.append(("9. The land answers back", ok9,
@@ -346,6 +394,7 @@ def report(out: Path) -> str:
     fc = {"never": [0.0, 0.0], "recent": [0.0, 0.0], "long ago": [0.0, 0.0]}
     mixed = {"never": [0.0, 0.0], "met": [0.0, 0.0]}
     meas10 = 0
+    meas10c = 0                                          # histories with first-contact evidence (review 046, 4)
     for r in runs:
         spells = r.get("disease_spells", [])
         periods = {}                                     # slot -> [(first year, end year, host)] (slots reused: review 037)
@@ -377,11 +426,13 @@ def report(out: Path) -> str:
         f = r.get("disease_log_fields", [])
         if len(f) != 17:
             continue
+        contact_here = False
         # 3 how (2 = contact), 5 source's years of unbroken circulation, 8/9 never met, 10/11 within a generation,
         # 12/13 longer ago or unknown
         for row in r.get("disease_log", []):
             if row[3] != 2 or row[5] < 25:
                 continue
+            contact_here = contact_here or (row[8] > 0 and (row[10] + row[12]) > 0)
             for key, (pi, di) in {"never": (8, 9), "recent": (10, 11), "long ago": (12, 13)}.items():
                 fc[key][0] += max(row[pi], 0)
                 fc[key][1] += max(row[di], 0)
@@ -390,6 +441,7 @@ def report(out: Path) -> str:
                 mixed["never"][1] += max(row[9], 0)
                 mixed["met"][0] += row[10] + row[12]
                 mixed["met"][1] += max(row[11], 0) + max(row[13], 0)
+        meas10c += contact_here
     rate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in fc.items()}
     mrate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in mixed.items()}
     share = p_dense / p_years if p_years else float("nan")
@@ -399,7 +451,8 @@ def report(out: Path) -> str:
     half2 = None
     if not np.isnan(rate["never"]) and any(not np.isnan(x) for x in others) and not any(np.isnan(x) for x in mrate.values()):
         half2 = rate["never"] > max(x for x in others if not np.isnan(x)) and mrate["never"] > mrate["met"]
-    ok10 = None if half1 is None or half2 is None or meas10 < MIN_COVERAGE * n else (half1 and half2)
+    ok10 = None if half1 is None or half2 is None or meas10 < MIN_COVERAGE * n or meas10c < MIN_COVERAGE * n \
+        else (half1 and half2)
     checks.append(("10. Diseases from animals", ok10,
                    f"of the spell-years of diseases circulating {PERSIST_YEARS}+ years on a cell, {share:.0%} had "
                    f"{HERDERS}+ herders on the cell and {AROUND:,}+ people around; of finished wild-origin or "
@@ -407,7 +460,8 @@ def report(out: Path) -> str:
                    f"(a source circulating 25+ years), deaths per person: never met {rate['never']:.3f}, met within a "
                    f"generation {rate['recent']:.3f}, longer ago {rate['long ago']:.3f}; in arrivals reaching both, "
                    f"never met {mrate['never']:.3f} against met {mrate['met']:.3f}. Spells with diseases in {meas10} of "
-                   f"{n} histories. Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
+                   f"{n} histories; first contact reaching both the never-met and the met in {meas10c} (each needs at "
+                   f"least half). Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
                    f"reused after a disease left people for {DZ_RETIRE} years; new starts blocked because all slots "
                    f"held a disease: {sum(r.get('disease_counts', {}).get('dz_blocked_starts', 0) for r in runs)} in "
                    f"{sum(1 for r in runs if r.get('disease_counts', {}).get('dz_blocked_starts', 0))} histories "

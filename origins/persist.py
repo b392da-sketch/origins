@@ -644,7 +644,7 @@ def from_file(src, planet=None) -> World:
         _tr.from_json(w, meta.get("trade"))
         if "polity" in meta:
             polity.from_json(w, meta["polity"], arrays)      # the log from its arrays (schema 7) or the old rows
-            _drop(arrays, "polity_log_i", "polity_log_f", "polity_log_w")
+            _drop(arrays, "polity_log_i", "polity_log_f", "polity_log_w", "polity_log_fold_i", "polity_log_fold_f")
         if "conflict" in meta:
             conflict.from_json(w, meta["conflict"])
         w.people.languages = w.languages

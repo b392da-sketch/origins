@@ -1493,3 +1493,13 @@ The mapped files do not slow the simulation; the small gain over main comes from
 - **Arithmetic fingerprint:** `persist.arithmetic()` hashes fixed inputs through the operations that differ between machines and settings. Saves and gate stages record it. A restore under a different fingerprint warns, and a gate stage whose fingerprint differs from its history's earlier stages stops.
 - **Receipts:** the receipts table is made only at the first gift good again.
 - **Before the gate:** Ben chose a second, thorough pre-gate review: requests 046 to 049, covering everything since the first whole-milestone review (`2bf3d6a`).
+
+**Second pre-gate review, part 1 (Codex review 046, 2 December 2026).** Seven findings, all fixed:
+- **Last stage:** a history ending in its last funded year is finished, not checkpointed.
+- **Extinction:** a record is built after extinction.
+- **Provenance:** it follows group splits (which leave no event) and recoveries from written records.
+- **Coverage:** checks 6, 7, 9 and 10 need their evidence in at least half the histories before they are marked.
+- **Roster:** the report uses one record per requested history, and the report job stops on duplicate result files.
+- **Polity lifetimes:** the capped polity log folds what leaves it into per-polity lifetimes, so the empire check reads whole lives.
+- **Publishing:** an unpublished result fails the job.
+- **Launch request:** the full gate request is `gates/requests/g4a.json`.

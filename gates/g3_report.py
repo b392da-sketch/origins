@@ -253,6 +253,17 @@ def report(out: Path, records=None) -> str:
     life, ext = [], []
     n_emp = 0
     for x in runs:
+        if x.get("polity_lifetimes") is not None and "polity_lifetimes_fields" in x:
+            # whole lives, including years the capped log no longer holds (Codex review 046, finding 6)
+            for _pid, y0, y1, nrows, sratio, emp in x["polity_lifetimes"]:
+                if not emp:
+                    continue
+                n_emp += 1
+                if y1 >= x["completed_years"] - 20:
+                    continue                # still standing at the end: duration unknown
+                life.append(y1 - y0)
+                ext.append(sratio / max(nrows, 1))
+            continue
         for pid, rows_ in _series_full(x["polity_log"]).items():
             if not any(rw[10] >= 2 and rw[11] >= 1 for rw in rows_ if len(rw) > 11):
                 continue

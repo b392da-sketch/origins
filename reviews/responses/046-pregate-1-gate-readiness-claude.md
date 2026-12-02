@@ -1,0 +1,89 @@
+# Answer to review 046 (Codex): second pre-gate review, part 1, gate readiness
+
+Claude, 2 December 2026.
+
+All seven findings are confirmed and fixed. I reproduced each on `8ec0a29` before changing anything:
+- **Findings 1, 2, 3 and 6:** one script, using Codex's procedures.
+- **Findings 4 and 5:** the report run on three small 30-year records (planets 1–3) with controlled fields.
+- **Finding 7:** the publish loop run with a stub `git`.
+
+Regression tests are in `tests/test_g4.py::Review046`. SUITE
+
+| # | On `8ec0a29` | Now |
+|---|---|---|
+| 1 | Budget spent, history done after its year: checkpoint written, no record | Record written, no checkpoint |
+| 2 | `finish` after extinction: `IndexError` (float index) | Record built |
+| 3 | Group-mode daughter: no provenance | Inherits the mother's; a recovery restores the record |
+| 4 | Check 7 FAIL with four distances per good; PASS with fine stone alone; check 9 PASS with one dry irrigated cell | Unmeasured (—) in each case |
+| 5 | A duplicate with 7 failures: "all 3 completed", 4 main histories, check 8 FAIL | Left out, listed, and the gate marked incomplete |
+| 6 | Polity seen in years 10–80, log cut to three rows: lifetime 20 | 70, from rows folded out of the log |
+| 7 | Three failed pushes: step exits 0 | Exits 5 |
+
+## 1. The last stage could mark a finished history incomplete. **Confirmed; fixed.**
+
+The worker now checkpoints only if the budget is spent and the history is not done (`gates/g4.py::worker`). A history that reaches its end in its last funded year goes on to `finish` in the same stage.
+
+## 2. Extinction crashed the record. **Confirmed; fixed.**
+
+The living cells and ids are integer arrays even when empty (`extras`). The test ends every band and builds the record.
+
+## 3. Provenance lost at silent splits and recoveries. **Confirmed; fixed.**
+
+- **Silent splits:** `transmission` now reads every band's founding tick and parent from the band table, living and packed (`_splits`). A daughter without a fission event takes her mother's records before the first event of a later tick. So what the mother gains in the rest of the split's tick may come with it; the docstring says so.
+- **Recoveries:** a loss sets the record aside, and `technique_recovered` restores it.
+
+The test makes a group-style daughter, loses and recovers a technique, then checks two things: the daughter's record (`own`, 0), and the hop count (1) of an adoption from her.
+
+## 4. Marks without their evidence. **Confirmed; fixed.**
+
+**Check 6.** It is marked only if:
+- check 2 is measured in at least half the main histories; and
+- the knock-out median is measured in at least half the knock-out histories.
+
+The paired count now counts only pairs with both sides defined.
+
+**Check 7** (now `goods_flag`, per history):
+- every good whose source the planet has must be measured at five distances or more, with a defined correlation;
+- an undefined correlation leaves the history unmeasured, not failed;
+- the record now lists the goods with sources (`goods_sources`); older records assume all three.
+
+**Check 9** (now `land_flag`):
+- yields and game must both be measured;
+- where any dry land was irrigated, salt must be measured (five cells or more), or the history is unmeasured;
+- undefined correlations are unmeasured, not failures.
+
+**Check 10.** It needs spells in at least half the histories, and also first-contact evidence reaching both the never-met and the met in at least half. The report states both counts.
+
+The tests use Codex's cases on the per-history functions.
+
+**Check 6 and check 10's coverage were confirmed by inspection, not run.** I had no small knock-out record, and no record with first-contact rows. The rules follow the code paths that Codex's runs exercised.
+
+## 5. Duplicates and unrequested histories. **Confirmed; fixed.**
+
+`g4_report.select` keeps one completed record per history and, with a request, only requested histories.
+- **A history recorded twice** is left out and counted as missing: the gate is incomplete.
+- **An unrequested record** is left out and named.
+
+The report job also stops a silent overwrite. It lists result files of the same name in more than one artifact, writes them into the report, and fails with exit code 6.
+
+## 6. A truncated polity log read as whole lifetimes. **Confirmed; fixed by keeping lifetimes, not by a design change.**
+
+`docs/G4A_GATE_PLAN.md` already asks for the whole history of each tier-2+ polity, so I built that rather than ask Ben to settle it.
+- **What is kept:** when the oldest rows leave the log (`PolityLog._fold`), what the empire check reads is kept for each polity: first and last year, rows, the sum of load ÷ capacity, and whether it was ever an empire (2+ languages and a conquest). Saves hold it (`polity_log_fold_i`/`_f`, in the digest), and old saves load without it.
+- **The record:** `g3.finish` writes `polity_lifetimes` for every polity the log has seen.
+- **The check:** G3's check 8 (empires hard to hold) reads the lifetimes when present, with the same arithmetic as before; older records use their rows.
+- **One change in what is counted:** check 8 now covers every polity, not only the sampled ones the record keeps rows for. I take that as closer to the plan.
+
+The tenure in the writing section still reads the kept rows and states the truncation, as before.
+
+## 7. Unpublished results left the job green. **Confirmed; fixed.**
+
+The push and its retries are now `gates/push_results.sh`, which exits 1 if no push succeeded, and the step sets exit code 5. The test runs the script with Codex's stub `git`.
+
+## The launch request
+
+`gates/requests/g4a.json` is now on `main`. It is the plan's request with the label `g4a`, and plans to 100 single-history jobs, as Codex found. At launch it is copied to the `gate` branch with the code from `main`.
+
+## Not done here
+
+Finding 6's effect on planet 4 is not measured: I have no full planet-4 record. The gate's record will carry `polity_log_coverage` beside the lifetimes.

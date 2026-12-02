@@ -206,17 +206,52 @@ def _steps(w, sources) -> np.ndarray:
     return d
 
 
+def _splits(w):
+    """(tick founded, band, parent) of every band founded by a split, in order of founding: group-mode splits leave no
+    event (Codex review 046, finding 3), so the bands themselves are read, living and packed."""
+    B = getattr(w, "bands", None)
+    if B is None:                                    # (an events-only stand-in, as in the tests)
+        return []
+    n = int(w.next_band)
+    founded = np.full(n, -1, dtype=np.int64)
+    parent = np.full(n, -1, dtype=np.int64)
+    k = min(n, B.cap)
+    if k:
+        pk = B.packed[:k]
+        founded[:k][pk] = B.col["founded"][:k][pk]
+        parent[:k][pk] = B.col["parent"][:k][pk]
+    for i, b in B.live.items():
+        if i < n:
+            founded[i], parent[i] = b.founded, b.parent
+    ids = np.nonzero(parent >= 0)[0]
+    o = np.lexsort((ids, founded[ids]))
+    return [(int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
+
+
 def transmission(w):
     """One pass over the events, in order, following each band's holding of each technique (Codex review 034,
     finding 6): how it came by it last (invented by its own line, or from others: an adoption names its source),
     and how many transmission steps it lies from an invention (an invention 0; an adoption one more than its
-    source's holding at the time). A daughter band takes her mother's records at the split; a loss clears the
-    record, so a technique lost and learned again counts as learned. Returns (holdings now, first adoptions)."""
+    source's holding at the time). A daughter band takes her mother's records at the split: at the fission event, or,
+    for a group's split, which leaves no event, before the first event of a later tick (so what the mother gained in
+    the rest of the split's tick may come with it). A loss sets the record aside, and a recovery from the people's
+    own written record restores it (review 046, finding 3); a technique lost and learned again counts as learned.
+    Returns (holdings now, first adoptions, first inventions)."""
     hold: dict = {}                                  # band -> {technique: [how, steps]}
+    lost: dict = {}                                  # (band, technique) -> the record before the loss
     first = []                                       # [year, band, technique, cell, steps, route]
     firsts: dict = {}                                # technique -> (year, cell) of its first invention
     seen = set()
+    splits = _splits(w)
+    j = 0
+
+    def split(child, mother):
+        if child not in hold and mother in hold:
+            hold[child] = {t: list(v) for t, v in hold[mother].items()}
     for e in w.events:
+        while j < len(splits) and splits[j][0] < e["t"]:
+            split(splits[j][1], splits[j][2])
+            j += 1
         k = e["kind"]
         if k == "fission":
             nb_ = e["data"].get("new_band")
@@ -238,8 +273,17 @@ def transmission(w):
             if (b, t) not in seen:
                 seen.add((b, t))
                 first.append([e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route")])
-        elif k in ("technique_lost",):
-            hold.get(b, {}).pop(t, None)
+        elif k == "technique_lost":
+            r = hold.get(b, {}).pop(t, None)
+            if r is not None:
+                lost[(b, t)] = r
+        elif k == "technique_recovered":
+            r = lost.pop((b, t), None)
+            if r is not None:
+                hold.setdefault(b, {})[t] = r
+    while j < len(splits):
+        split(splits[j][1], splits[j][2])
+        j += 1
     return hold, first, firsts
 
 
@@ -287,7 +331,8 @@ def extras(w, pr, rec, rng):
     if getattr(w, "goods", None) is not None:
         from origins.sim import trade
         sizes = w.band_sizes()
-        cells = np.array([b.cell for b in live])
+        cells = np.array([b.cell for b in live], dtype=np.int64)      # (empty after extinction: review 046, 2)
+        ids = np.asarray(ids, dtype=np.int64)
         allc = np.arange(w.planet.n)
         fall = {}
         for g in ("fine_stone", "salt", "shell"):
@@ -295,6 +340,7 @@ def extras(w, pr, rec, rng):
             src = allc[trade._deposit(w, allc, where) & (w.planet.land | w.planet.coast)]
             if not len(src):
                 continue
+            rec.setdefault("goods_sources", []).append(g)      # the goods check 7 requires (review 046, finding 4)
             d = _steps(w, src)
             per = w.goods[ids, trade.GI[g]] / np.maximum(sizes[ids], 1.0)
             by = {}
@@ -303,6 +349,7 @@ def extras(w, pr, rec, rng):
                     by.setdefault(dd, []).append(v)
             fall[g] = {str(k): [len(v), float(np.mean(v))] for k, v in sorted(by.items())}
         rec["goods_falloff"] = fall
+        rec.setdefault("goods_sources", [])
     rec["help_fields"] = ["band-seasons with partners", "of them short before help", "food short before help",
                           "food given to them", "band-seasons helped"]
     rec["help_by_year"] = pr.get("help", {})
@@ -527,7 +574,8 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                       f"{_mem_line()}; disk {_disk_free(ckpt)}", flush=True)
             if w.first_village is not None and "fv_deaths" not in pr:
                 pr["fv_deaths"] = {"by_cause": w.accum["deaths_by_cause"].tolist(), "by_age": w.accum["deaths"].tolist()}
-            if time.time() > t_end:
+            if time.time() > t_end and not g3.done(w):   # a history ending in its last funded year is finished
+                # here, not checkpointed (Codex review 046, finding 1: the last stage marked it incomplete)
                 g2.save_planet(cp, w.planet)
                 tmp = cp.with_suffix(".tmp")
                 import gc
