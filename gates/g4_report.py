@@ -555,6 +555,7 @@ def report(out: Path) -> str:
         f"historically 2.7–3.1 millennia (Borcan, Olsson & Putterman 2021)")
     # writing against tenure (finding 8): each polity's years at tier 2+, and whether its seat practised writing then
     ten, wr = [], []
+    censored = [0]
     for r in runs:
         rows = r.get("polity_log", [])
         if not rows:
@@ -567,7 +568,15 @@ def report(out: Path) -> str:
         for row in r.get("writing_log", []):
             if row[4] and row[7]:
                 practised.setdefault(row[2], set()).add(row[0])
+        cov = r.get("polity_log_coverage", {})
+        first_kept = cov.get("from_year") if cov.get("truncated") else None
+        seen_from = {}
+        for row in rows:
+            seen_from[row[1]] = min(seen_from.get(row[1], row[0]), row[0])
         for pid, ys in tier.items():
+            if first_kept is not None and seen_from.get(pid) == first_kept:
+                censored[0] += 1           # its earlier years were cut from the log: left out, not binned short
+                continue                   # (Codex recheck of review 046, finding 1)
             ten.append(len(ys) * 10)
             wr.append(bool(practised.get(pid, set()) & ys))
     cut = [r for r in runs if r.get("polity_log_coverage", {}).get("truncated")]
@@ -578,9 +587,9 @@ def report(out: Path) -> str:
             + "; ".join(f"{a}–{b if b < 10 ** 9 else ''} years: {int(wr[(ten >= a) & (ten < b)].sum())} of "
                         f"{int(((ten >= a) & (ten < b)).sum())} practised writing at the seat"
                         for a, b in bins)
-            + (f". **The polity log was cut to its newest 3,000,000 rows in {len(cut)} of {len(runs)} histories** "
-               f"(earliest kept year: " + ", ".join(f"w{r['world_seed']}s{r['run_seed']} {r['polity_log_coverage']['from_year']:,}"
-                                                     for r in cut) + "); tenure there is counted from that year"
+            + (f". **The polity log was cut in {len(cut)} of {len(runs)} histories** (earliest kept year: "
+               + ", ".join(f"w{r['world_seed']}s{r['run_seed']} {r['polity_log_coverage']['from_year']:,}" for r in cut)
+               + f"); {censored[0]} polities seen from that year, whose earlier years are missing, are left out"
                if cut else "; the polity log is whole in every history"))
     # M1's carried-forward items (Ben, 21 November 2026)
     cs, ss = [], []

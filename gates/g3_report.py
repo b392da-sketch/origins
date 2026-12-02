@@ -164,7 +164,15 @@ def report(out: Path, records=None) -> str:
     # upper mark of 90% dropped (Ben, 11 Nov 2026); recovery after at least half of collapses still required
     # (until 12 Nov 2026 the recovery condition had been left inside the comment by mistake: found by Codex, review 001)
     ok4 = with_chief and 0.2 <= share and n_col > 0 and n_rec >= 0.5 * n_col
+    # collapses and recoveries are read from the polity log's rows: where the log was cut, they are not measured
+    # (Codex recheck of review 046, finding 1: a cut log turned this check from PASS to FAIL)
+    cut4 = [r for r in with_chief if r.get("polity_log_coverage", {}).get("truncated")]
+    if cut4:
+        ok4 = None
     checks.append(("4. Collapse happens, and recovery follows", ok4,
+                   (f"NOT MEASURED: the polity log was cut in {len(cut4)} histories (earliest kept year "
+                    + ", ".join(f"w{r['world_seed']}s{r['run_seed']} {r['polity_log_coverage']['from_year']}"
+                                for r in cut4) + "). " if cut4 else "") +
                    f"at least one collapse (a polity that held 10+ settlements for 50+ years losing half its people "
                    f"within a century) in {with_col} of {len(with_chief)} histories with chiefdoms; recovery (a polity "
                    f"of at least half that size seated within 4 cells within 1,000 years) after {n_rec} of {n_col} "

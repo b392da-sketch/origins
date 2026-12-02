@@ -748,7 +748,11 @@ class PolityLog:
     table's start rather than copying the rest (finding 3); the space is reused when half the table is unused."""
     WIDTH = 12
     WIDTHS = (10, 12)
-    LIMIT = 3_000_000                             # the rows `yearly` keeps (whole histories since 12 Nov 2026)
+    # the rows `yearly` keeps. 3,000,000 until 2 December 2026, when the log was a list in memory; pilot 9 (planet 4)
+    # had cut it to years 9,790-11,113, and the gate's collapse, recovery and tenure measures need every row (Codex
+    # recheck of review 046, finding 1). In a mapped file a row costs 96 bytes of disk, so whole planet-4 histories
+    # (about 8 million rows by year 11,248, estimated from pilot 9) fit; folding stays as the guard beyond this.
+    LIMIT = 40_000_000
     FLOATS = (5, 6)                               # load and capacity
     INTS = (0, 1, 2, 3, 4, 7, 8, 9, 10, 11)        # the rest: whole numbers
 

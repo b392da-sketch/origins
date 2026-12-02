@@ -640,3 +640,29 @@ class Review046Recheck(unittest.TestCase):
         txt = R.report(d)
         self.assertNotIn("GATE INCOMPLETE", txt)                    # (incomplete before, naming w5_s1)
         self.assertIn("Not in the request, left out:** w5_s1", txt)
+
+
+class Review046Recheck1(unittest.TestCase):
+    """Codex's recheck of review 046, finding 1: a cut polity log changed G3 check 4 and the tenure bins."""
+
+    def test_the_log_keeps_whole_planet4_histories(self):
+        from origins.sim import polity
+        self.assertGreaterEqual(polity.PolityLog.LIMIT, 20_000_000)   # pilot 9 cut it at 3,000,000 by year 9,790
+
+    def test_a_cut_log_leaves_collapse_and_recovery_unmeasured(self):
+        import json
+        from gates import g3_report
+        recs = Path(__file__).resolve().parent / "fixtures" / "g4_small_record.json"
+        r = json.loads(recs.read_text())
+        rows = [[y, 1, 10, 100, 1, 1.0, 2.0, 0, 2, 5, 1, 0] for y in range(10, 70, 10)]
+        rows += [[70, 1, 2, 30, 1, 1.0, 2.0, 0, 2, 5, 1, 0], [180, 2, 1, 75, 1, 1.0, 2.0, 0, 2, 5, 1, 0]]
+        base = dict(r, first_village_year=0, completed_years=1200, polity_firsts={"simple chiefdom": 5},
+                    farm_share_end=0.9)
+        row4 = lambda recs_: next(l for l in g3_report.report(None, records=recs_).splitlines()   # noqa: E731
+                                  if l.startswith("| 4."))
+        whole = row4([dict(base, polity_log=rows, polity_log_coverage={"rows": 8, "truncated": False, "from_year": 10})])
+        cut = row4([dict(base, polity_log=rows[-2:], polity_log_coverage={"rows": 2, "truncated": True,
+                                                                           "from_year": 70})])
+        self.assertIn("NOT MEASURED", cut)                  # (FAIL before: no collapse seen in the cut rows)
+        self.assertNotIn("| FAIL |", cut)
+        self.assertNotIn("NOT MEASURED", whole)

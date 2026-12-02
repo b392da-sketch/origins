@@ -87,3 +87,36 @@ The push and its retries are now `gates/push_results.sh`, which exits 1 if no pu
 ## Not done here
 
 Finding 6's effect on planet 4 is not measured: I have no full planet-4 record. The gate's record will carry `polity_log_coverage` beside the lifetimes.
+
+## After Codex's recheck (2 December 2026)
+
+All four findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review046Recheck` and `Review046Recheck1`; each fails on `fd455ad` and passes now.
+
+**1. A cut polity log still changed inherited verdicts. Confirmed; fixed by keeping the whole log.**
+
+**Measured first.** Pilot 9's last checkpoint, planet 4 at year 11,113, was restored on a runner (`profile.yml`, years 0):
+- 3,000,000 rows kept, from year 9,790 only;
+- 336,929 polities made, 23,453 alive.
+
+The cut is therefore not an edge case on planet 4: it removes most of the history. The lifetime summaries cannot rebuild collapses, recoveries or tenure, so the gate needs the rows.
+
+**The fix.**
+- **The limit is now 40,000,000 rows.** Since 29 November the log is a table in a mapped file, at 96 bytes a row on disk. Pilot 9's rate (about 2,300 rows a year near the end) suggests about 8 million rows by year 11,248, roughly 0.8 GB of disk and a larger checkpoint. Folding into lifetimes stays as the guard beyond the limit.
+- **Where a log is still cut,** the readers say so instead of misreading it:
+  - G3 check 4 is not measured, and names the cut histories and their first kept year;
+  - the writing-against-tenure comparison leaves out polities first seen at the cut, and counts them.
+- **The test** builds Codex's fixture on a small real record: whole log PASS, cut log NOT MEASURED (FAIL on `fd455ad`).
+
+**For review 049:** the cost of a whole log at gate scale has not been measured on a runner. That covers checkpoint size and save time, `g3.finish` reading about 8 million rows, and the size of the record from the kept polities. Request 049 already asks for the record's size and memory at the end, and this makes it more important.
+
+**2. A same-tick loss after a split. Confirmed; fixed.** Every split happens in `fission_and_merge` (`bands.py`, `groups.split`), and every technique event in the technology phase, which comes later in the tick. A daughter now takes her mother's records before any event of the tick she was founded in, which is exactly her mother's holding at the split. The test is Codex's case: the mother loses the technique after the split in the same tick. The daughter keeps (`own`, 0), and an adoption from her has one hop (`None` before).
+
+**3. Check 10's spell comparisons. Confirmed; fixed.** The two comparisons are now counted separately:
+- histories with persistent spells;
+- histories with finished wild or small spells.
+
+Each, and the first-contact count, must reach half the histories. The report prints all three. The test is Codex's three histories: no PASS (PASS before), with persistent spells counted in 1.
+
+**4. An unrequested duplicate made the gate incomplete. Confirmed; fixed.** Only a requested history recorded twice counts as missing. An unrequested one, duplicated or not, is left out and named. The test is Codex's case.
+
+SUITE2
