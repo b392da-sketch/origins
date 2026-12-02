@@ -216,7 +216,10 @@ def report(out: Path) -> str:
     recs = _load(out)
     exp, missing, inc = roster(out, recs)
     allr, dup, extra = select(recs, None if exp is None else set(exp))
-    missing = sorted(set(missing) | set(dup))      # a history recorded twice is not counted: the gate is incomplete
+    # a requested history recorded twice is not counted: the gate is incomplete; an unrequested one is only left out
+    # (Codex recheck of review 046, finding 4)
+    dup_req = [k for k in dup if exp is None or k in set(exp)]
+    missing = sorted(set(missing) | set(dup_req))
     del recs
     runs = [r for r in allr if not r.get("arm")]
     arms = {}
@@ -236,8 +239,8 @@ def report(out: Path) -> str:
             + ". The checks below cover only the completed histories and are not a gate verdict.\n")
     else:
         add(f"Roster: all {len(exp)} requested histories completed.\n")
-    if dup:
-        add(f"**Recorded more than once, left out and counted as missing:** {', '.join(dup)}.\n")
+    if dup_req:
+        add(f"**Recorded more than once, left out and counted as missing:** {', '.join(dup_req)}.\n")
     if extra:
         add(f"**Not in the request, left out:** {', '.join(extra)}.\n")
     add(f"Main histories: {n} on {len(sorted({r['world_seed'] for r in runs}))} planets. Arms: "
@@ -395,6 +398,7 @@ def report(out: Path) -> str:
     mixed = {"never": [0.0, 0.0], "met": [0.0, 0.0]}
     meas10 = 0
     meas10c = 0                                          # histories with first-contact evidence (review 046, 4)
+    meas10p = meas10f = 0                                # with persistent spells; with finished wild or small spells
     for r in runs:
         spells = r.get("disease_spells", [])
         periods = {}                                     # slot -> [(first year, end year, host)] (slots reused: review 037)
@@ -404,8 +408,7 @@ def report(out: Path) -> str:
             periods.setdefault(d.get("id"), []).append((d.get("year", 0), d.get("retired", 10 ** 9), d.get("host")))
         host_of = lambda slot, y: next((h for a, b, h in periods.get(slot, []) if a <= y < b), None)   # noqa: E731
         end = r.get("end_year", 10 ** 9)
-        if spells:
-            meas10 += 1
+        has_persist = has_fade = False
         for sp in spells:
             d, cell, y0, y1, yrs = sp[:5]
             if len(sp) == 7:                              # records before review 037: a pair per spell-year
@@ -418,11 +421,16 @@ def report(out: Path) -> str:
             if yrs >= PERSIST_YEARS:
                 p_years += yrs
                 p_dense += dense
+                has_persist = True
             wild = host_of(d, y0) == "wild"
             small = around0 is not None and around0 < AROUND
             if (wild or small) and not open_end:
                 n_wild += 1
                 short_wild += yrs < PERSIST_YEARS
+                has_fade = True
+        meas10p += has_persist                           # each comparison's own evidence (recheck of 046, finding 3)
+        meas10f += has_fade
+        meas10 += bool(spells)
         f = r.get("disease_log_fields", [])
         if len(f) != 17:
             continue
@@ -451,7 +459,7 @@ def report(out: Path) -> str:
     half2 = None
     if not np.isnan(rate["never"]) and any(not np.isnan(x) for x in others) and not any(np.isnan(x) for x in mrate.values()):
         half2 = rate["never"] > max(x for x in others if not np.isnan(x)) and mrate["never"] > mrate["met"]
-    ok10 = None if half1 is None or half2 is None or meas10 < MIN_COVERAGE * n or meas10c < MIN_COVERAGE * n \
+    ok10 = None if half1 is None or half2 is None or min(meas10p, meas10f, meas10c) < MIN_COVERAGE * n \
         else (half1 and half2)
     checks.append(("10. Diseases from animals", ok10,
                    f"of the spell-years of diseases circulating {PERSIST_YEARS}+ years on a cell, {share:.0%} had "
@@ -460,8 +468,8 @@ def report(out: Path) -> str:
                    f"(a source circulating 25+ years), deaths per person: never met {rate['never']:.3f}, met within a "
                    f"generation {rate['recent']:.3f}, longer ago {rate['long ago']:.3f}; in arrivals reaching both, "
                    f"never met {mrate['never']:.3f} against met {mrate['met']:.3f}. Spells with diseases in {meas10} of "
-                   f"{n} histories; first contact reaching both the never-met and the met in {meas10c} (each needs at "
-                   f"least half). Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
+                   f"{n} histories: persistent spells in {meas10p}, finished wild or small spells in {meas10f}, first "
+                   f"contact reaching both the never-met and the met in {meas10c} (each needs at least half). Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
                    f"reused after a disease left people for {DZ_RETIRE} years; new starts blocked because all slots "
                    f"held a disease: {sum(r.get('disease_counts', {}).get('dz_blocked_starts', 0) for r in runs)} in "
                    f"{sum(1 for r in runs if r.get('disease_counts', {}).get('dz_blocked_starts', 0))} histories "

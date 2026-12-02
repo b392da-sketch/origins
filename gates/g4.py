@@ -232,9 +232,10 @@ def transmission(w):
     """One pass over the events, in order, following each band's holding of each technique (Codex review 034,
     finding 6): how it came by it last (invented by its own line, or from others: an adoption names its source),
     and how many transmission steps it lies from an invention (an invention 0; an adoption one more than its
-    source's holding at the time). A daughter band takes her mother's records at the split: at the fission event, or,
-    for a group's split, which leaves no event, before the first event of a later tick (so what the mother gained in
-    the rest of the split's tick may come with it). A loss sets the record aside, and a recovery from the people's
+    source's holding at the time). A daughter band takes her mother's records at the split, before any event of the
+    tick she was founded in: every split happens in fission_and_merge (bands.py, groups.split), before the technology
+    phase that makes every technique event, so this is her mother's holding at the split (Codex recheck of review
+    046, finding 2: copying after the tick took the mother's later losses too). A loss sets the record aside, and a recovery from the people's
     own written record restores it (review 046, finding 3); a technique lost and learned again counts as learned.
     Returns (holdings now, first adoptions, first inventions)."""
     hold: dict = {}                                  # band -> {technique: [how, steps]}
@@ -249,7 +250,7 @@ def transmission(w):
         if child not in hold and mother in hold:
             hold[child] = {t: list(v) for t, v in hold[mother].items()}
     for e in w.events:
-        while j < len(splits) and splits[j][0] < e["t"]:
+        while j < len(splits) and splits[j][0] <= e["t"]:     # at the start of the split's own tick
             split(splits[j][1], splits[j][2])
             j += 1
         k = e["kind"]

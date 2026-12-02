@@ -587,3 +587,56 @@ class Review046(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "gate.yml").read_text()
         self.assertIn("push_results.sh || RC=5", wf)
+
+
+class Review046Recheck(unittest.TestCase):
+    """Codex's recheck of review 046: findings 2-4, each failing on main fd455ad."""
+    setUp, tearDown, _report, _row = Review034.setUp, Review034.tearDown, Review034._report, Review034._row
+
+    def test_2_a_split_takes_the_mothers_records_before_her_losses_in_the_same_tick(self):
+        from origins.sim import technology as T
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        a = w.living_bands()[0]
+        t0 = T.KEYS[0]
+        w.event("invention", cell=a.cell, band=a.id, technique=t0, causes=[{"note": "x"}])
+        w.t += 1
+        nb = w.new_band(a.cell, parent=a.id)                  # a group's split (fission phase) ...
+        w.event("technique_lost", cell=a.cell, band=a.id, technique=t0, causes=[{"note": "x"}])   # ... then a loss
+        w.t += 1
+        c = next(b for b in w.living_bands() if b.id not in (a.id, nb.id))
+        w.event("technique_adopted", cell=c.cell, band=c.id, technique=t0, source=nb.id, causes=[{"note": "x"}])
+        hold, first, _ = g4.transmission(w)
+        self.assertEqual(hold[nb.id][t0], ["own", 0])
+        self.assertEqual([r[4] for r in first if r[1] == c.id], [1])  # (None before)
+
+    def _disease(self, spells, contact):
+        rows = []
+        if contact:
+            for _ in range(3):          # never met: 1 death a person; met: 0.1
+                rows.append([0, 0, 0, 2, 0, 30, 0, 0, 100, 100, 100, 10, 0, 0, 0, 0, 0])
+        return _rec(world_seed=len(spells), disease_spells=spells, diseases=[{"id": 0, "year": 0, "host": "livestock"}],
+                    disease_log_fields=list(range(17)), disease_log=rows, end_year=1000)
+
+    def test_3_each_spell_comparison_needs_its_own_evidence(self):
+        persistent_dense = [0, 1, 10, 40, 31, 5, 31, 6000]
+        short_small = [0, 2, 100, 102, 3, 1, 0, 100]
+        short_large = [0, 3, 200, 202, 3, 1, 0, 9000]
+        recs = [self._disease([persistent_dense, short_small], True)]
+        recs += [dict(self._disease([short_large], k == 0), world_seed=10 + k) for k in range(2)]
+        row = self._row(self._report(recs), 10)
+        self.assertNotIn("| PASS |", row)                          # (PASS before: spells "in 3 of 3")
+        self.assertIn("persistent spells in 1", row)
+
+    def test_4_an_unrequested_duplicate_does_not_make_the_gate_incomplete(self):
+        import json
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        for k in (1, 2, 3):
+            (d / f"run_w{k}_s1.json").write_text(json.dumps(_rec(world_seed=k)))
+        for name in ("run_w5_s1.json", "run_w5_s1_copy.json"):
+            (d / name).write_text(json.dumps(_rec(world_seed=5)))
+        (d / "request.json").write_text(json.dumps({"gate": "g4", "planets": "1-3", "seeds": "1", "per_job": 1}))
+        txt = R.report(d)
+        self.assertNotIn("GATE INCOMPLETE", txt)                    # (incomplete before, naming w5_s1)
+        self.assertIn("Not in the request, left out:** w5_s1", txt)
