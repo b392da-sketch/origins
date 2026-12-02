@@ -1487,3 +1487,9 @@ The mapped files do not slow the simulation; the small gain over main comes from
   - **Mapped files:** growth reserves the whole length every time; only a mapping as long as its file grows in place.
   - **Polity log:** it knows its limit, so its table never passes 1.25 × (limit + a year's rows). Two earlier rules guessed the cap from the rows held and could still double.
   - **Review 045 closed** on 29 November 2026. The full suite passes (357 tests), and the event hashes on planets 3 and 4 are unchanged.
+
+**After Codex's recheck of review 044 (2 December 2026):**
+- **One thread:** the gate and profile workflows run OpenBLAS on one thread, because the thread count changes the last bits of matrix-vector products.
+- **Arithmetic fingerprint:** `persist.arithmetic()` hashes fixed inputs through the operations that differ between machines and settings. Saves and gate stages record it. A restore under a different fingerprint warns, and a gate stage whose fingerprint differs from its history's earlier stages stops.
+- **Receipts:** the receipts table is made only at the first gift good again.
+- **Before the gate:** Ben chose a second, thorough pre-gate review: requests 046 to 049, covering everything since the first whole-milestone review (`2bf3d6a`).

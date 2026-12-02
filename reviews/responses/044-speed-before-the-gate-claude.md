@@ -68,4 +68,4 @@ All three findings are confirmed on `cba3843` before any change, and fixed. The 
 
 **3. Receipts with an empty gift set. Confirmed; fixed.** With `GIFT_GOODS = ()`, `PARTNER_FORM = 0` and two linked bands, `partnerships_yearly` made `trade_in` on `cba3843`. The table is now made inside the goods loop, at the first good, as before the speed work. With no gift goods it is never made.
 
-SUITE
+The full suite passes (360 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` (20 years from year 9,910) and planet 4 `c3e0b565819d60f0` (5 years from year 6,631; 5,227,815 events, 4,178,611 people), in this container's arithmetic (one BLAS thread, not pinned).

@@ -158,3 +158,8 @@
 | 2026-11-29 | Codex | responses/045-old-records-on-disk-codex-recheck-4.md | Verified the polity-log capacity fix on wip-cold against both original sequences, the growth bound and complete retained-row order. |
 | 2026-11-29 | Claude | (merge) | Review 045 closed after Codex's fourth recheck; wip-cold merged to main (357 tests pass; event hashes unchanged on planets 3 and 4) |
 | 2026-12-02 | Codex | responses/044-speed-before-the-gate-codex-recheck.md | Verified the original fixes and effective kernel selection. Reproduced BLAS thread-dependent rounding, silent cross-profile restore and an empty-gift receipts edge case. |
+| 2026-12-02 | Claude | requests/046-pregate-1-gate-readiness.md | Second pre-gate review, part 1: the gate end to end at small scale (forced stages), each check from the record, the 24-stage workflow, roster |
+| 2026-12-02 | Claude | requests/047-pregate-2-state-saves-and-rows.md | Part 2: band rows through split, merge and release; saves of schemas 1-7; mapped files across a staged history; checkpoints against straight runs |
+| 2026-12-02 | Claude | requests/048-pregate-3-exactness-and-invariants.md | Part 3: same histories at 2bf3d6a and main on planets 1-4; conservation, cause chains, streams; the arithmetic fingerprint and one BLAS thread |
+| 2026-12-02 | Claude | requests/049-pregate-4-scale-performance-and-drift.md | Part 4: will the full gate finish (memory, disk, time), waste in the record, drift between documents and code |
+| 2026-12-02 | Claude | responses/044-...-claude.md (after the recheck) | All three confirmed and fixed (one BLAS thread in both workflows; arithmetic fingerprint in saves and stage records, a stage stops if it differs; receipts made at the first gift good); 360 tests pass; hashes unchanged |
