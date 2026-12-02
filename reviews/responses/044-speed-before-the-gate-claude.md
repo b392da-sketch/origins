@@ -69,3 +69,15 @@ All three findings are confirmed on `cba3843` before any change, and fixed. The 
 **3. Receipts with an empty gift set. Confirmed; fixed.** With `GIFT_GOODS = ()`, `PARTNER_FORM = 0` and two linked bands, `partnerships_yearly` made `trade_in` on `cba3843`. The table is now made inside the goods loop, at the first good, as before the speed work. With no gift goods it is never made.
 
 The full suite passes (360 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` (20 years from year 9,910) and planet 4 `c3e0b565819d60f0` (5 years from year 6,631; 5,227,815 events, 4,178,611 people), in this container's arithmetic (one BLAS thread, not pinned).
+
+## After Codex's second recheck (2 December 2026)
+
+Both findings are confirmed on `9c7178e` and fixed. The test is in `tests/test_trade.py::Review044Recheck2`.
+
+**1. A save's own mismatch could be ignored. Confirmed; fixed.**
+- **Confirmed:** a world saved under another fingerprint, with a sidecar whose stage entry has no `arith`, reached `engine.step` in `g4.worker`.
+- **Fix:** after restoring, the worker now stops on any `load_warning`. That covers different Python or NumPy versions, or different arithmetic, recorded in the save itself, whatever the sidecar holds.
+- **Profiling:** `gates/profile_ckpt.py` still measures, since it saves nothing, but prints the warning first.
+- **Tests:** the new test makes Codex's checkpoint and sidecar, and fails if the world is stepped. `tests/test_g4.py` passes (30 tests).
+
+**2. PyYAML in a test. Confirmed; fixed.** The workflow test now reads each workflow's top-level `env:` block with a regular expression, as `tests/test_workflow.py` does. Nothing in the tests imports `yaml`.

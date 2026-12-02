@@ -496,6 +496,9 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             w = persist.from_file(cp, g2.resume_planet(cp, ws))
             print(f"w{ws} s{rs}{tag}: restored year {w.year} ({cp.stat().st_size / 2 ** 20:.0f} MiB) in "
                   f"{time.time() - t0:.0f} s, {_rss():.2f} GB peak", flush=True)        # sizing (review 037)
+            if getattr(w, "load_warning", ""):              # versions or arithmetic differ from the save's own record
+                raise RuntimeError(f"w{ws} s{rs}{tag}: {w.load_warning}; not continued (Codex second recheck of "
+                                   f"review 044)")
             m = json.loads(meta.read_text())
             if "t" in m and int(m["t"]) != int(w.t):        # a world and probes from different checkpoints (review 036)
                 raise RuntimeError(f"checkpoint {cp.name}: world at tick {w.t}, probes at tick {m['t']}")

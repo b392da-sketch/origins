@@ -21,6 +21,8 @@ def main():
     w = persist.from_file(src, _planet(planet))
     print(f"restored year {w.year} in {time.time() - t0:.0f} s; {w.population():,} people, "
           f"{len(w.living_bands()):,} bands", flush=True)
+    if getattr(w, "load_warning", ""):                    # measured anyway, but marked (second recheck of 044)
+        print(f"WARNING, arithmetic or versions differ from the checkpoint's: {w.load_warning}", flush=True)
     engine.step(w, 4)                                     # one year to warm caches
     t0 = time.time()
     engine.step(w, 4)
