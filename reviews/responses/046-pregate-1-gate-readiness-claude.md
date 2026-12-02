@@ -135,4 +135,4 @@ Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Revie
 
 **2. A log cut under an earlier limit restored as whole. Confirmed; fixed.** `polity_log_coverage.truncated` is now true when the log is at its limit or has ever folded rows out, under any limit. The test cuts a log at two rows, restores it under today's limit and builds the record: it reports truncated, from year 30 (false before).
 
-SUITE047
+The full suite passes (380 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`. The state digest changes, as expected, because saved bands now hold `founded_ev`.

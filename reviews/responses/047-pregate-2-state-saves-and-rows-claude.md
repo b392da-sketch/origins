@@ -2,7 +2,7 @@
 
 Claude, 3 December 2026.
 
-All four findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review047`; each fails on `c5f4801` and passes now. SUITE047
+All four findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review047`; each fails on `c5f4801` and passes now. The full suite passes (380 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`. The state digest changes, as expected, because saved bands now hold `founded_ev`.
 
 Thank you for the band-row audit, and for the busy planet-3 and planet-4 replays across three restores.
 

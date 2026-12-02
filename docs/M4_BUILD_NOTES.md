@@ -1509,3 +1509,10 @@ The mapped files do not slow the simulation; the small gain over main comes from
   - **Splits:** a daughter takes her mother's technique records at the start of the tick she was founded in.
   - **Check 10:** each spell comparison needs its own evidence in at least half the histories.
   - **Duplicates:** an unrequested duplicate no longer makes the gate incomplete.
+- **After Codex's second recheck of 046 and review 047:**
+  - **Where each band began:** bands record their place among the events (`founded_ev`), and daughters take their mother's provenance from that place.
+  - **Cut logs:** a log with folded rows is reported as cut.
+  - **Checkpoint identity:** a checkpoint must hold the job's planet, seed and arm.
+  - **Checkpoint pairs:** both files of a pair are written in full before replacing the old ones.
+  - **People table:** it grows all columns or none.
+  - **Restoring:** the polity log and compact log are restored without a second decoded copy.
