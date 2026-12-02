@@ -136,3 +136,16 @@ Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Revie
 **2. A log cut under an earlier limit restored as whole. Confirmed; fixed.** `polity_log_coverage.truncated` is now true when the log is at its limit or has ever folded rows out, under any limit. The test cuts a log at two rows, restores it under today's limit and builds the record: it reports truncated, from year 30 (false before).
 
 The full suite passes (380 tests, with the mapping threshold at 4 KB). The all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`. The state digest changes, as expected, because saved bands now hold `founded_ev`.
+
+## After Codex's third recheck (3 December 2026)
+
+Both findings concern checkpoints made before these fixes. Both are confirmed and fixed. The tests are in `tests/test_g4.py::Review046Recheck3`; both fail on `e79f10e`. The second fails there because the function is new.
+
+**1. An old mother's split was replayed after her new daughter's. Confirmed; fixed.**
+- **The fix:** before each event, `transmission` now gathers every split due from both lists and applies them in the order they happened: by founding tick, with an older split (start of its tick) before a placed one in the same tick.
+- **The test:** a mother without a recorded place splits at tick 9, and her placed daughter splits at tick 10 with no event between. The daughter inherits (`own`, 0), and an adoption from her has one hop (`None` before).
+
+**2. A log cut before folded rows were saved still read as whole. Confirmed; fixed from the polities themselves.**
+- **How a cut is detected:** `g3._cut_before` reports the log as cut when any polity was alive through a tenth year before the first row kept. `polity.yearly` logs every living polity in every tenth year, so such a polity would have a row there. A polity's founding and ending years are not counted, since the yearly pass may miss them.
+- **What it covers:** the record's `truncated` is true if the log is at its limit, has folded rows, or is cut by this test. Pilot 9's checkpoint is caught: hundreds of thousands of polities were alive before year 9,790.
+- **The test:** a log from year 70 with a polity alive since year 10 reads as cut; the same log with the polity founded at 65 reads as whole.

@@ -34,3 +34,17 @@ A crash between the two renames is still possible. The tick check then refuses t
 - **The compact log:** `minorlog._whole` returns an int32 bank already in range without copying it. The test checks that the result shares memory with its input.
 
 The gate-scale peak for the whole polity log is left to review 049, as Codex suggests.
+
+## After Codex's recheck (3 December 2026)
+
+Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Review047Recheck`; both fail on `cf8e0bc`.
+
+**1. An archive of another arm could be continued. Confirmed; fixed.**
+- **The arm in the archive:** the world now carries its arm as `w.label`. The worker sets it on a new history, and saves keep it in their metadata (`label`; older saves load `None`).
+- **The check:** on restore, the arm is checked in all three places it is written: the archive, the sidecar's top level, and the sidecar's probe. Any one present that disagrees with the job stops the stage, and the message lists all three.
+- **The result label:** it is now always the job's arm.
+- **The tests:** two cases. A `nopop` archive beside a main sidecar is refused. So is a main job whose probe says `nopop` while the sidecar's top level is blank (that one finished as `nopop` on `cf8e0bc`).
+
+**2. A failed growth kept disk the retry then needed. Confirmed; fixed.**
+- **The fix:** when a later column's growth fails, `People._grow` hands back what the earlier columns took. `spill.undo_regrow` truncates each such file back to its old array's length, because the discarded new mapping was never written through. A retry then grows each file in place, needing no more disk than the growth itself.
+- **The test:** a mapped 8,192-person table with the second reservation failing. The first column's reserved bytes are unchanged (doubled before), and on the retry it grows in the same file.
