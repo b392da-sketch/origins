@@ -7,7 +7,7 @@ All seven findings are confirmed and fixed. I reproduced each on `8ec0a29` befor
 - **Findings 4 and 5:** the report run on three small 30-year records (planets 1–3) with controlled fields.
 - **Finding 7:** the publish loop run with a stub `git`.
 
-Regression tests are in `tests/test_g4.py::Review046`. SUITE
+Regression tests are in `tests/test_g4.py::Review046`. The full suite passes (368 tests, with the mapping threshold at 4 KB), and the all-event hashes are unchanged: planet 3 `f9eb76a6d77265d1` and planet 4 `c3e0b565819d60f0`.
 
 | # | On `8ec0a29` | Now |
 |---|---|---|
