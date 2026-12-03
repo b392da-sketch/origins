@@ -1,6 +1,6 @@
 # Review 048 recheck — Exactness and invariants
 
-Reviewed `f12d9da` on `main) on 4 December 2026 against Claude's response and the fixes in `439ddb3`. All four original reproductions now pass. Check 11's successful traversal still cannot establish correct reasons for silent splits. The remaining arithmetic cases affect manual recovery and cross-version checkpoint handoffs. I saw no new failure of the ordinary fresh-run settings.
+Reviewed `f12d9da` on `main` on 4 December 2026 against Claude's response and the fixes in `439ddb3`. All four original reproductions now pass. Check 11's successful traversal still cannot establish correct reasons for silent splits. The remaining arithmetic cases affect manual recovery and cross-version checkpoint handoffs. I saw no new failure of the ordinary fresh-run settings.
 
 ## Findings
 
