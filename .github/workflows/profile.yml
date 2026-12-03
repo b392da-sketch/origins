@@ -65,7 +65,7 @@ jobs:
           git worktree add /tmp/old ${{ inputs.old_ref }}
           python -m gates.record_compare build /tmp/old /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/old 2>&1 | grep -v "^w[0-9]* s[0-9]*: record: largest"
           python -m gates.record_compare build $PWD /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/new
-          python -m gates.record_compare compare out/old out/new | tee out/compare.txt
+          python -m gates.record_compare compare out/old out/new /tmp/old | tee out/compare.txt
       - name: profile
         if: inputs.years != '-2'
         run: |

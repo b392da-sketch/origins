@@ -1382,9 +1382,9 @@ jobs:
           # two artifacts holding a file of the same name would overwrite one another: stop instead (review 046, 5)
           DUPS=$(find artifacts \( -name 'run_*.json' -o -name 'groups_*.json' \) -not -path '*/ckpt-*' -printf '%f\n' | sort | uniq -d)
           find artifacts \( -name 'run_*.json' -o -name 'groups_*.json' \) -not -path '*/ckpt-*' -exec cp {} gates/results_$GATE/ \;
-          # each record's arrays (run_*.<name>.npz: the per-cell disease rows, review 049) go with the report's
-          # artifact, not to the results branch
-          find artifacts -name 'run_*.npz' -not -path '*/ckpt-*' -exec cp {} gates/results_$GATE/ \;
+          # the files beside each record (its arrays, run_*.<name>.npz, and rows of detail, run_*.detail.json.gz:
+          # review 049) go with the report's artifact, not to the results branch
+          find artifacts \( -name 'run_*.npz' -o -name 'run_*.detail.json.gz' \) -not -path '*/ckpt-*' -exec cp {} gates/results_$GATE/ \;
           cp "$REQ" gates/results_$GATE/request.json      # the report checks the roster against it (review 037)
           RC=0; python -m gates.$GATE report > report.md || RC=$?
           [ $RC = 0 ] || echo "report exit code $RC (3: requested histories missing; otherwise the report failed)" >> report.md

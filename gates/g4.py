@@ -232,6 +232,24 @@ def _splits(w):
     return [(int(at[i]), int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
 
 
+def census_counts(census, inv, lost):
+    """For each band-century the census covers ([year, band] of its rows), the inventions and practised losses in
+    that century, where either is not zero: [year, band, inventions, losses]. What G4a's checks 3 and 5 read from the
+    rows (gates/g4_report.py), so the record need not carry every row (Codex review 049, finding 3)."""
+    C = 100                                          # (g4_report.CENSUS_YEARS)
+    keys = {(int(row[1]), int(row[0])) for row in census}
+    ni, nl = {}, {}
+    for y, b, t in inv:
+        k = (b, (y // C) * C)
+        if k in keys:
+            ni[k] = ni.get(k, 0) + 1
+    for y, b, t, practised, _c in lost:
+        k = (b, (y // C) * C)
+        if practised and k in keys:
+            nl[k] = nl.get(k, 0) + 1
+    return [[y, b, ni.get((b, y), 0), nl.get((b, y), 0)] for b, y in sorted(set(ni) | set(nl), key=lambda k: (k[1], k[0]))]
+
+
 TRANS_KINDS = ("fission", "invention", "technique_adopted", "technique_lost", "technique_recovered")
 _HOW = (None, "own", "others")
 
@@ -247,9 +265,9 @@ class _Holdings:
         self.col = {k: i for i, k in enumerate(self.keys)}
         shape = (max(int(nb), 1), len(self.keys))
         self.how = np.zeros(shape, dtype=np.int8)          # 0 none, 1 own, 2 others
-        self.steps = np.full(shape, -1, dtype=np.int32)    # -1: not known (None)
-        self.lhow = np.zeros(shape, dtype=np.int8)         # the record set aside by a loss
-        self.lsteps = np.full(shape, -1, dtype=np.int32)
+        self.steps = np.full(shape, -1, dtype=np.int16)    # -1: not known (None); widened if steps grow past
+        self.lhow = np.zeros(shape, dtype=np.int8)         # int16 (5 million bands at year 11,113: review 049)
+        self.lsteps = np.full(shape, -1, dtype=np.int16)    # the record set aside by a loss
         self.seen = np.zeros(shape, dtype=bool)            # adopted at least once
         self.held = np.zeros(shape[0], dtype=bool)
 
@@ -290,6 +308,8 @@ class _Holdings:
         b, c = self._fit(b, t)
         self.held[b] = True
         self.how[b, c] = _HOW.index(how)
+        if steps is not None and steps > np.iinfo(self.steps.dtype).max:
+            self.steps, self.lsteps = self.steps.astype(np.int64), self.lsteps.astype(np.int64)
         self.steps[b, c] = -1 if steps is None else steps
 
     def copy(self, child, mother):
@@ -459,8 +479,14 @@ def extras(w, pr, rec, rng, step=None):
         elif e["kind"] == "technique_lost":
             lost.append([e["t"] // 4, e["band"], e["data"].get("technique"), bool(e["data"].get("practised")),
                          e["data"].get("connected")])
-    rec["inventions_by_band"] = inv
-    rec["losses_by_band"] = lost
+    # the rows stay in the file of detail beside the record; the record keeps what checks 3 and 5 read: inventions
+    # and practised losses in each band-century the census covers (Codex review 049, finding 3: 1.5 million losses
+    # at year 11,113, kept twice over with the G3 part)
+    det = rec.setdefault("_detail", {})
+    det["inventions_by_band"] = inv
+    det["losses_by_band"] = lost
+    rec["census_counts_fields"] = ["year", "band", "inventions in the century", "practised losses in the century"]
+    rec["census_counts"] = census_counts(rec["census"], inv, lost)
     # check 4: provenance and transmission steps from the events (finding 6)
     step("inventions and losses")
     hold, first, firsts = transmission(w)

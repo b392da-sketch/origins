@@ -51,7 +51,7 @@ SPELL_HERDERS = 100
 SPELL_AROUND = 5000
 
 
-def disease_spells(a, H, D):
+def disease_spells(a, H, D, as_array=False):
     """Unbroken runs of a disease on a cell from the per-cell log array (rows: year, disease, cell, how at column H,
     ..., herders, people around, deaths at column D): [disease, cell, first year, last year, years, deaths, years where
     herds and dense populations met, people around in the first year]. A run continues while the next row of the
@@ -61,7 +61,7 @@ def disease_spells(a, H, D):
     by the three did, with a few arrays the length of the log rather than a dozen (Codex review 049, finding 3: the
     per-cell log of a mature history has tens of millions of rows)."""
     if not len(a):
-        return []
+        return np.zeros((0, 8), dtype=np.int64) if as_array else []
     yr = a[:, 0].astype(np.int64)
     dz = a[:, 1].astype(np.int64)
     cl = a[:, 2].astype(np.int64)
@@ -98,10 +98,70 @@ def disease_spells(a, H, D):
         dz0, cl0, y0, y1 = k0 // Y // C, k0 // Y % C, k0 % Y, k1 % Y
     else:
         dz0, cl0, y0, y1 = do[first], co[first], yo[first], yo[last]
+    if as_array:                                         # (n, 8) whole numbers, for the file beside the record
+        return np.column_stack([np.asarray(x, dtype=np.int64) for x in
+                                (dz0, cl0, y0, y1, last - first + 1, deaths, nd, near0)]) if len(first) \
+            else np.zeros((0, 8), dtype=np.int64)
     return [[int(d), int(c), int(f), int(l), int(j - i + 1), int(dd), int(n), int(nr)]
             for d, c, f, l, i, j, dd, n, nr in zip(dz0.tolist(), cl0.tolist(), y0.tolist(), y1.tolist(),
                                                    first.tolist(), last.tolist(), deaths.tolist(), nd.tolist(),
                                                    near0.tolist())]
+
+
+SPELL_PERSIST_YEARS = 10       # G4a check 10: a disease persists if a spell on a cell lasts this long (Ben, 21 Nov 2026)
+
+
+def spell_tally(r, spells, end) -> dict:
+    """What G4a's check 10 reads from a history's disease spells (rows of disease_spells, or older records' 7-value
+    spells with a pair per spell-year): years and dense years in persistent spells (SPELL_PERSIST_YEARS or more),
+    finished spells of a wild-origin disease or in a small population and how many of them were short, and the
+    number of spells. Summed when the record is built (Codex review 049, finding 3: 8.9 million spells, 342 MiB of
+    the record at year 11,113); the spells stay beside the record. `r` gives the diseases (their hosts by slot and
+    years: slots are reused, review 037) and `end` the history's last year."""
+    periods = {}
+    for i, d in enumerate(r.get("diseases", [])):
+        periods.setdefault(d.get("id", i), []).append((d.get("year", 0), 10 ** 9, d.get("host")))
+    for d in r.get("diseases_retired", []):
+        periods.setdefault(d.get("id"), []).append((d.get("year", 0), d.get("retired", 10 ** 9), d.get("host")))
+    out = {"p_years": 0, "p_dense": 0, "n_wild": 0, "short_wild": 0, "persist": False, "fade": False,
+           "spells": int(len(spells))}
+    if not len(spells):
+        return out
+    if isinstance(spells, np.ndarray) or len(spells[0]) == 8:
+        a = np.asarray(spells, dtype=np.int64).reshape(-1, 8)
+        d, y0, y1, yrs, dense, around0 = a[:, 0], a[:, 2], a[:, 3], a[:, 4], a[:, 6], a[:, 7]
+        wild = np.zeros(len(a), dtype=bool)
+        done = np.zeros(len(a), dtype=bool)               # the first period that holds the year decides, as before
+        for slot, ps in periods.items():
+            for lo, hi, host in ps:
+                m = ~done & (d == slot) & (y0 >= lo) & (y0 < hi)
+                wild |= m & (host == "wild")
+                done |= m
+        per = yrs >= SPELL_PERSIST_YEARS
+        fin = (wild | (around0 < SPELL_AROUND)) & ~(y1 >= end - 1)
+        out.update(p_years=int(yrs[per].sum()), p_dense=int(dense[per].sum()), persist=bool(per.any()),
+                   n_wild=int(fin.sum()), short_wild=int((fin & ~per).sum()), fade=bool(fin.any()))
+        return out
+    host_of = lambda slot, y: next((h for a, b, h in periods.get(slot, []) if a <= y < b), None)   # noqa: E731
+    for sp in spells:                                     # records before review 037: a pair per spell-year
+        d, cell, y0, y1, yrs = sp[:5]
+        if len(sp) == 7:
+            yearly = sp[6]
+            dense = sum(1 for h, around in yearly if h >= SPELL_HERDERS and around >= SPELL_AROUND)
+            around0 = yearly[0][1] if yearly else None
+        else:
+            dense, around0 = sp[6], sp[7]
+        if yrs >= SPELL_PERSIST_YEARS:
+            out["p_years"] += yrs
+            out["p_dense"] += dense
+            out["persist"] = True
+        wild = host_of(d, y0) == "wild"
+        small = around0 is not None and around0 < SPELL_AROUND
+        if (wild or small) and not y1 >= end - 1:
+            out["n_wild"] += 1
+            out["short_wild"] += yrs < SPELL_PERSIST_YEARS
+            out["fade"] = True
+    return out
 
 
 CONTACT_SOURCE_YEARS = 25      # G4a check 10: arrivals by contact from a cell where the disease had circulated this
@@ -262,9 +322,14 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True, step=None):
                                   d.get("skilled"), d.get("connected"), d.get("band", e.get("band"))])
             if e["kind"] == "invention" and d.get("technique") == "writing":
                 wr_inv.append([e["t"] // 4, e["band"], d.get("stimulus", -1), d.get("stimulus_needed")])
-        rec["tech_inventions"] = tk["invention"]
-        rec["tech_losses"] = tk["technique_lost"]
-        rec["tech_recovered"] = tk["technique_recovered"]
+        # every row stays in the file of detail beside the record (`<record>.detail.json.gz`), which no check reads; the
+        # record counts them (Codex review 049, finding 3: 1.5 million losses, 77 MiB of the record at year 11,113)
+        det = rec.setdefault("_detail", {})
+        det["tech_inventions"] = tk["invention"]
+        det["tech_losses"] = tk["technique_lost"]
+        det["tech_recovered"] = tk["technique_recovered"]
+        rec["tech_rows"] = {"inventions": len(tk["invention"]), "losses": len(tk["technique_lost"]),
+                            "recovered": len(tk["technique_recovered"])}
         rec["tech_adoption_routes"] = routes
         ids = np.array(live, dtype=int)
         if len(ids):
@@ -315,8 +380,11 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True, step=None):
         rec["disease_log_rows"] = int(len(arr))
         rec["disease_contact"] = contact_tally(arr)
         rec["disease_log_fields"] = _dz.LOG_FIELDS
-        spells = disease_spells(a, H, _dz.LOG_DEATHS)
-        rec["disease_spells"] = spells
+        # the spells too stay beside the record, and the record carries what check 10 reads from them (8.9 million
+        # spells at year 11,113: review 049, finding 3)
+        spells = disease_spells(a, H, _dz.LOG_DEATHS, as_array=True)
+        rec["_arrays"]["disease_spells"] = spells
+        rec["disease_spell_tally"] = spell_tally(rec, spells, int(w.year))
         step(f"disease rows ({len(a):,}; {len(arr):,} arrivals, {len(spells):,} spells)")
         # each spell counts its years where herds and dense populations met (Codex review 031, finding 2; counted
         # here rather than kept year by year since review 037)
@@ -358,12 +426,23 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True, step=None):
 
 def write_record(rec, dest: Path, step=None):
     """The record as JSON, whole or not at all (written under a temporary name, then renamed: Codex review 049,
-    finding 2), with its arrays (rec["_arrays"], taken out of the record) in `<name>.<array>.npz` beside it, written
-    first, so a record never exists without them."""
+    finding 2), with its arrays (rec["_arrays"], taken out of the record) in `<name>.<array>.npz` and its rows of
+    detail (rec["_detail"]) in `<name>.detail.json.gz` beside it, written first, so a record never exists without
+    them (finding 3)."""
     arrays = rec.pop("_arrays", {}) or {}
+    detail = rec.pop("_detail", {}) or {}
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmps = []
     try:
+        if detail:                               # rows kept as evidence that no check reads, compressed
+            import gzip
+            side = dest.with_name(dest.name[:-len(".json")] + ".detail.json.gz")
+            t = side.with_name(side.name + ".part")
+            tmps.append(t)
+            with gzip.open(t, "wt", compresslevel=6) as f:
+                json.dump(detail, f)
+            t.replace(side)
+            tmps.append(side)
         for k, a in arrays.items():
             side = dest.with_name(dest.name[:-len(".json")] + f".{k}.npz")
             t = side.with_name(side.name + ".part")

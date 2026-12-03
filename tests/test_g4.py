@@ -1166,3 +1166,45 @@ class Review049Finding3(unittest.TestCase):
         g3.write_record(rec, d / "run_w1_s1.json")
         self.assertNotIn("_arrays", json.loads((d / "run_w1_s1.json").read_text()))
         self.assertTrue(np.array_equal(np.load(d / "run_w1_s1.disease_log.npz")["rows"], rows))
+
+    def test_check_10_spell_sums_equal_the_spells(self):
+        from gates.g3 import spell_tally, SPELL_AROUND
+        rng = np.random.default_rng(8)
+        n = 500
+        sp = np.column_stack([rng.integers(0, 3, n), rng.integers(0, 50, n), rng.integers(0, 90, n), np.zeros(n),
+                              rng.integers(1, 25, n), rng.integers(0, 9, n), rng.integers(0, 5, n),
+                              rng.integers(0, 2 * SPELL_AROUND, n)]).astype(np.int64)
+        sp[:, 3] = sp[:, 2] + sp[:, 4] - 1
+        r = {"diseases": [{"id": 0, "year": 0, "host": "wild"}, {"id": 1, "year": 40, "host": "cattle"}],
+             "diseases_retired": [{"id": 1, "year": 0, "retired": 40, "host": "wild"}]}
+        end = 100
+        periods = {0: [(0, 10 ** 9, "wild")], 1: [(40, 10 ** 9, "cattle"), (0, 40, "wild")]}
+        host_of = lambda s, y: next((h for a, b, h in periods.get(s, []) if a <= y < b), None)   # noqa: E731
+        want = {"p_years": 0, "p_dense": 0, "n_wild": 0, "short_wild": 0, "persist": False, "fade": False}
+        for d, cell, y0, y1, yrs, _dd, dense, around0 in sp.tolist():   # the report's loop before review 049
+            if yrs >= 10:
+                want["p_years"] += yrs
+                want["p_dense"] += dense
+                want["persist"] = True
+            if (host_of(d, y0) == "wild" or around0 < SPELL_AROUND) and not y1 >= end - 1:
+                want["n_wild"] += 1
+                want["short_wild"] += yrs < 10
+                want["fade"] = True
+        got = spell_tally(r, sp, end)
+        self.assertEqual({k: got[k] for k in want}, want)
+        self.assertEqual(spell_tally(r, sp.tolist(), end), got)
+        self.assertEqual(got["spells"], n)
+
+    def test_census_counts_give_what_checks_3_and_5_read(self):
+        from gates import g4
+        from gates import g4_report as R
+        rng = np.random.default_rng(4)
+        census = [[int(y), int(b)] + [0] * 7 + [True] for y in range(0, 1000, 100) for b in range(30)]
+        inv = [[int(rng.integers(0, 1100)), int(rng.integers(0, 40)), "x"] for _ in range(800)]
+        lost = [[int(rng.integers(0, 1100)), int(rng.integers(0, 40)), "x", bool(rng.integers(0, 2)), 3]
+                for _ in range(800)]
+        old = R._by_century({"inventions_by_band": inv, "losses_by_band": lost})
+        new = R._by_century({"census_counts": g4.census_counts(census, inv, lost)})
+        keys = {(row[1], row[0]) for row in census}
+        for o, nw in zip(old, new):
+            self.assertEqual({k: v for k, v in o.items() if k in keys}, nw)

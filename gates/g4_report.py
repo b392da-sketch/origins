@@ -23,7 +23,7 @@ from origins import params as _P
 MOST = 2 / 3                    # "most histories" (Ben, 21 November 2026)
 MIN_COVERAGE = 0.5              # a check is measured only if at least half the histories can measure it (Ben, 21 Nov)
 KNOCK_SHARE = 0.5               # check 6: the knock-out's median below this share of the main arm's (Ben, 21 Nov 2026)
-PERSIST_YEARS = 10              # check 10 (Ben, 21 November 2026)
+from gates.g3 import SPELL_PERSIST_YEARS as PERSIST_YEARS   # noqa: E402 (check 10: Ben, 21 November 2026)
 from gates.g3 import SPELL_HERDERS as HERDERS, SPELL_AROUND as AROUND   # noqa: E402 (counted in the record)
 CENSUS_YEARS = 100
 DZ_RETIRE = _P.DZ_RETIRE_YEARS  # for the text (Ben, 21 November 2026)
@@ -41,7 +41,11 @@ def _read(f: Path):
 
 
 def _files(out: Path):
-    return sorted(list(out.glob("run_w*_s*.json")) + list(out.glob("run_w*_s*.json.gz")))
+    """The records: run_w<planet>_s<seed>[_<arm>].json, or .json.gz as published; not the files beside a record
+    (<record>.detail.json.gz, <record>.<array>.npz: Codex review 049, finding 3)."""
+    import re
+    pat = re.compile(r"run_w\d+_s\d+(_[a-z0-9]+)?\.json(\.gz)?")
+    return sorted(f for f in out.glob("run_w*_s*.json*") if pat.fullmatch(f.name))
 
 
 def _load(out: Path):
@@ -68,13 +72,33 @@ def _rows(r):
     return [row for row in r.get("census", []) if row[-1] is True and row[0] + CENSUS_YEARS <= end]
 
 
+def _by_century(r):
+    """({(band, century): inventions}, {(band, century): practised losses}): from the record's counts for the
+    band-centuries its census covers (gates/g4.py census_counts; Codex review 049, finding 3), or from the rows of
+    older records."""
+    if "census_counts" in r:
+        inv, lost = {}, {}
+        for y, b, ni, nl in r["census_counts"]:
+            if ni:
+                inv[(b, y)] = ni
+            if nl:
+                lost[(b, y)] = nl
+        return inv, lost
+    inv, lost = {}, {}
+    for y, b, t in r.get("inventions_by_band", []):
+        inv[(b, (y // CENSUS_YEARS) * CENSUS_YEARS)] = inv.get((b, (y // CENSUS_YEARS) * CENSUS_YEARS), 0) + 1
+    for y, b, t, practised, _c in r.get("losses_by_band", []):
+        if practised:
+            key = (b, (y // CENSUS_YEARS) * CENSUS_YEARS)
+            lost[key] = lost.get(key, 0) + 1
+    return inv, lost
+
+
 def invention_rho(r, col):
     """Spearman over whole band-centuries: inventions in the century against census column col (3 connected people,
     5 mean need of what it could invent); foragers and farmers apart (farm share 0.5). Rows with nothing it could
     invent are left out."""
-    inv = {}
-    for y, b, t in r.get("inventions_by_band", []):
-        inv[(b, (y // CENSUS_YEARS) * CENSUS_YEARS)] = inv.get((b, (y // CENSUS_YEARS) * CENSUS_YEARS), 0) + 1
+    inv = _by_century(r)[0]
     xs, ys, farm = [], [], []
     for row in _rows(r):
         if row[6] <= 0 or row[col] is None:
@@ -93,11 +117,7 @@ def loss_by_reach(r):
     """Henrich-kind losses (practised, for want of skill) per whole band-century, by fifth of connected people (equal
     counts; empty fifths dropped), and the change in techniques known against the change in connected people
     between consecutive censuses of the same band (knowledge falls where contact falls)."""
-    lost = {}
-    for y, b, t, practised, _c in r.get("losses_by_band", []):
-        if practised:
-            key = (b, (y // CENSUS_YEARS) * CENSUS_YEARS)
-            lost[key] = lost.get(key, 0) + 1
+    lost = _by_century(r)[1]
     rows = _rows(r)
     if len(rows) < 50:
         return None, float("nan"), float("nan"), 0
@@ -124,6 +144,7 @@ def loss_by_reach(r):
 # not written and parsed again (Codex review 037, finding 3)
 G4_ONLY = ("census", "census_fields", "chains", "chains_fields", "first_adoptions", "first_adoptions_fields",
            "first_invention", "goods_falloff", "help_by_year", "help_fields", "inventions_by_band", "land_cells",
+           "census_counts", "census_counts_fields", "disease_contact", "disease_spell_tally",
            "land_cells_fields", "land_events", "land_exposure", "learned_share", "learned_share_fields",
            "losses_by_band", "writing_log", "writing_inventions")
 
@@ -412,35 +433,16 @@ def report(out: Path) -> str:
     meas10 = 0
     meas10c = 0                                          # histories with first-contact evidence (review 046, 4)
     meas10p = meas10f = 0                                # with persistent spells; with finished wild or small spells
+    from gates.g3 import spell_tally
     for r in runs:
-        spells = r.get("disease_spells", [])
-        periods = {}                                     # slot -> [(first year, end year, host)] (slots reused: review 037)
-        for i, d in enumerate(r.get("diseases", [])):
-            periods.setdefault(d.get("id", i), []).append((d.get("year", 0), 10 ** 9, d.get("host")))
-        for d in r.get("diseases_retired", []):
-            periods.setdefault(d.get("id"), []).append((d.get("year", 0), d.get("retired", 10 ** 9), d.get("host")))
-        host_of = lambda slot, y: next((h for a, b, h in periods.get(slot, []) if a <= y < b), None)   # noqa: E731
-        end = r.get("end_year", 10 ** 9)
-        has_persist = has_fade = False
-        for sp in spells:
-            d, cell, y0, y1, yrs = sp[:5]
-            if len(sp) == 7:                              # records before review 037: a pair per spell-year
-                yearly = sp[6]
-                dense = sum(1 for h, around in yearly if h >= HERDERS and around >= AROUND)
-                around0 = yearly[0][1] if yearly else None
-            else:                                         # counted when the record was built (gates/g3.py)
-                dense, around0 = sp[6], sp[7]
-            open_end = y1 >= end - 1
-            if yrs >= PERSIST_YEARS:
-                p_years += yrs
-                p_dense += dense
-                has_persist = True
-            wild = host_of(d, y0) == "wild"
-            small = around0 is not None and around0 < AROUND
-            if (wild or small) and not open_end:
-                n_wild += 1
-                short_wild += yrs < PERSIST_YEARS
-                has_fade = True
+        # summed when the record was built (gates/g3.py spell_tally; Codex review 049, finding 3), or here from the
+        # spells of older records
+        st = r.get("disease_spell_tally") or spell_tally(r, r.get("disease_spells", []), r.get("end_year", 10 ** 9))
+        p_years += st["p_years"]
+        p_dense += st["p_dense"]
+        n_wild += st["n_wild"]
+        short_wild += st["short_wild"]
+        has_persist, has_fade, spells = st["persist"], st["fade"], st["spells"]
         meas10p += has_persist                           # each comparison's own evidence (recheck of 046, finding 3)
         meas10f += has_fade
         meas10 += bool(spells)
