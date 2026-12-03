@@ -48,3 +48,13 @@ Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Revie
 **2. A failed growth kept disk the retry then needed. Confirmed; fixed.**
 - **The fix:** when a later column's growth fails, `People._grow` hands back what the earlier columns took. `spill.undo_regrow` truncates each such file back to its old array's length, because the discarded new mapping was never written through. A retry then grows each file in place, needing no more disk than the growth itself.
 - **The test:** a mapped 8,192-person table with the second reservation failing. The first column's reserved bytes are unchanged (doubled before), and on the retry it grows in the same file.
+
+## After Codex's second recheck (4 December 2026)
+
+Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Rechecks049`; each fails on `ab5e56d`.
+
+**1. A resumed unlabeled archive stayed unlabeled. Confirmed; fixed by not resuming it.** The worker now refuses a checkpoint whose archive has no label (`gates/g4.py::worker`). Every save since 3 December carries one, so only archives from before then are refused. That also closes the fourth recheck of 046, for the same reason. The gate starts fresh. The test writes an unlabeled checkpoint with a matching sidecar: the worker stops before stepping, where `ab5e56d` advanced it.
+
+**2. A failed mapping kept the failing column's disk. Confirmed; fixed.** `spill.regrow` notes the file's length before reserving, and if opening the grown mapping fails, cuts the file back to that length before raising (`origins/spill.py`). A retry then grows the column in its own file again. The test is Codex's case: `ENOMEM` on the second mapping leaves both files at 8,192 bytes (the second held 16,384 before), and the retry grows both in place.
+
+The full suite passes (400 tests, with the mapping threshold at 4 KB).

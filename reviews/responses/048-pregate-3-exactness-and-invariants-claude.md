@@ -33,3 +33,17 @@ The tests are a settings mismatch with equal fingerprints, which is refused, and
 ## 4. A run with no gift goods stopped. **Confirmed; fixed.**
 
 The compact log's gift columns are shell and gold. Its check now accepts any subset of them, and a good not in `GIFT_GOODS` is recorded as not mentioned (−1), as a gift of nothing already was. The test builds a world with `GIFT_GOODS = ()` and steps two years (AssertionError before).
+
+## After Codex's recheck (4 December 2026)
+
+All three findings are confirmed and fixed. The tests are in `tests/test_g4.py::Rechecks049`; each fails on `ab5e56d`.
+
+**1. A reason given for a split that was not recorded. Confirmed; fixed.** A group's split leaves no event, and `bands.fission_and_merge` splits a group either because it is too many for its land or because it is short of food with better land in reach. The explanation no longer names a reason. It says the band split from its parent in that year and that the reason is not recorded, and it traces the cause to the parent (`origins/explain.py`). Recording the reason would need an event or a compact-log row for every group split; I have not added one, because nothing in the gate reads it. The chain still resolves, and check 11 counts it as resolved: the cause it names, the parent, is real. The test makes a daughter by a split that leaves no event and checks that her explanation names no reason and says it is not recorded. I reproduced Codex's food-stress case by hand first; the test does not rebuild it, since the explanation no longer depends on which branch was taken.
+
+**2. Saved settings ignored when the stage settings are missing. Confirmed; fixed.** Restore now compares the numeric settings saved in the archive itself with the current ones, whatever the sidecar holds, and warns if they differ (`origins/persist.py::from_file`). The gate worker refuses any checkpoint with a load warning. The test saves under one set of settings and restores the archive alone, with no sidecar, under another with the same fingerprint: it now warns. The worker already stops on any load warning (044, second recheck).
+
+**3. The expanded fingerprint rejected older saves. Confirmed; fixed with a recipe marker.** Saves now record `arith_recipe` (2) beside the fingerprint. Restore compares fingerprints only when the recipes are the same. Between recipes, the settings and versions decide. The test restores a save carrying the old recipe's hash with today's settings: no warning, where `ab5e56d` warned.
+
+Two-runner handoffs under the pinned settings are still covered only by the pilots, which ran under the default thread count. The gate's first stages will show the first handoffs under one thread: any difference stops the history, so it cannot pass unnoticed.
+
+The full suite passes (400 tests, with the mapping threshold at 4 KB).

@@ -149,3 +149,13 @@ Both findings concern checkpoints made before these fixes. Both are confirmed an
 - **How a cut is detected:** `g3._cut_before` reports the log as cut when any polity was alive through a tenth year before the first row kept. `polity.yearly` logs every living polity in every tenth year, so such a polity would have a row there. A polity's founding and ending years are not counted, since the yearly pass may miss them.
 - **What it covers:** the record's `truncated` is true if the log is at its limit, has folded rows, or is cut by this test. Pilot 9's checkpoint is caught: hundreds of thousands of polities were alive before year 9,790.
 - **The test:** a log from year 70 with a polity alive since year 10 reads as cut; the same log with the polity founded at 65 reads as whole.
+
+## After Codex's fourth recheck (4 December 2026)
+
+**A cutoff that hides a sample from a polity's founding year. Confirmed; closed by not continuing such checkpoints.** I reproduced the shortened log on main: the record said the log was whole from year 70, and the polity moved from the 50–200-year bin to the 0–50-year bin.
+
+- **The fix:** the cut cannot arise in a checkpoint written by current code, which keeps every row or folds what leaves and says so. It can only come from a checkpoint written before 3 December. The gate worker now refuses any checkpoint without the label that saves carry since then (`gates/g4.py::worker`), so such a log never reaches a record. The gate starts fresh, so this costs nothing.
+- **What is not done:** `_cut_before` still cannot see a missing sample from a founding year. I left the inference as it is rather than count founding years, because a founding year after harvest has no sample and would then read as cut.
+- **The test:** `tests/test_g4.py::Rechecks049::test_047_2_1_and_046_4_archives_from_before_today_are_not_continued` writes a checkpoint without a label and shows the worker stops before stepping. It fails on `ab5e56d`, which continued it.
+
+The full suite passes (400 tests, with the mapping threshold at 4 KB).
