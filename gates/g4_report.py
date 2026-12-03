@@ -31,8 +31,21 @@ REQUIRED_CHAINS = ("invention", "loss", "adoption", "goods arrival", "gift excha
                    "new disease", "outbreak", "land and hunger", "land and moves", "place name")
 
 
+def _read(f: Path):
+    """One result, plain or as published compressed (results over 90 MiB are gzipped: Codex review 049, finding 4)."""
+    if f.name.endswith(".gz"):
+        import gzip
+        with gzip.open(f, "rt") as g:
+            return json.load(g)
+    return json.loads(f.read_text())
+
+
+def _files(out: Path):
+    return sorted(list(out.glob("run_w*_s*.json")) + list(out.glob("run_w*_s*.json.gz")))
+
+
 def _load(out: Path):
-    return [json.loads(f.read_text()) for f in sorted(out.glob("run_w*_s*.json"))]
+    return [_read(f) for f in _files(out)]
 
 
 def _med(x):

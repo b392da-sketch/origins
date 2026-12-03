@@ -54,6 +54,12 @@ case "$KIND" in
     ;;   # a failed history is reported at the end, after its siblings' results and checkpoints are kept (review 011)
   *)           python -m gates.$GATE $KIND --worlds $WS ;;
 esac
+# a result that does not read as a whole record is not a finished history: drop it and keep the checkpoint (Codex
+# review 049, finding 2; the worker writes under a temporary name and renames, so this should not happen)
+for F in gates/results_$GATE/run_*.json; do
+  [ -f "$F" ] || continue
+  python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$F" 2>/dev/null || { echo "unreadable result $F dropped"; rm -f "$F"; FAIL=1; }
+done
 mkdir -p out
 if ls gates/results_$GATE/*.json >/dev/null 2>&1; then
   cp gates/results_$GATE/*.json out/

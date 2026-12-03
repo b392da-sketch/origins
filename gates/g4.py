@@ -441,12 +441,35 @@ def extras(w, pr, rec, rng):
 def finish(w, ws, rs, seconds, pr, tag):
     """The G3 record (built by g3.finish, not written), plus the G4a measurements."""
     t0 = time.time()
+    name = f"w{ws} s{rs}{tag}"
+
+    def step(what, t):                     # each part's time and memory, in the log (Codex review 049, finding 3)
+        print(f"{name}: record: {what} in {time.time() - t:.0f} s; {_mem_line()}", flush=True)
+        return time.time()
+    t = time.time()
     rec = g3.finish(w, ws, rs, seconds, pr, True, write=False)
+    t = step("G3 part", t)
     extras(w, pr, rec, np.random.default_rng([ws, rs, 41]))
-    rec["record_seconds"] = round(time.time() - t0, 1)        # building the record (check 13; finding in review 034)
+    t = step("G4 part", t)
+    rec["record_seconds"] = round(time.time() - t0, 1)        # building the record, before writing (check 13)
     rec["stage_envs"] = pr.get("stage_envs", [])               # the machine of each stage (review 040)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"run_w{ws}_s{rs}{tag}.json").write_text(json.dumps(rec))
+    # written whole under a temporary name, then renamed: a failed write (a full disk) leaves no file that looks
+    # finished, and the history keeps its checkpoint (Codex review 049, finding 2)
+    dest = OUT / f"run_w{ws}_s{rs}{tag}.json"
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        text = json.dumps(rec)
+        t = step(f"serialised ({len(text) / 2 ** 20:.0f} MiB)", t)
+        tmp.write_text(text)
+        del text
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(dest)
+    step("written", t)
+    sizes = sorted(((len(json.dumps(v)), k) for k, v in rec.items()), reverse=True)[:12]
+    print(f"{name}: record: largest parts " + ", ".join(f"{k} {n / 2 ** 20:.1f} MiB" for n, k in sizes), flush=True)
 
 
 def _rss():

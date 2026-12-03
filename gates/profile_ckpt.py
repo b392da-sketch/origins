@@ -28,7 +28,18 @@ def main():
           f"{w.next_polity:,} polities made, {alive:,} alive", flush=True)
     if getattr(w, "load_warning", ""):                    # measured anyway, but marked (second recheck of 044)
         print(f"WARNING, arithmetic or versions differ from the checkpoint's: {w.load_warning}", flush=True)
-    if years <= 0:
+    if years < 0:                                         # -1: finish the history as the gate would (review 049)
+        import json as _json
+        from pathlib import Path as _P
+        from gates import g4
+        meta = _P(src).with_suffix(".json")
+        pr = _json.loads(meta.read_text())["probe"] if meta.exists() else {}
+        g4.OUT = _P(out).parent / "records"
+        t0 = time.time()
+        g4.finish(w, int(w.world_seed), int(w.run_seed), 0.0, pr, "")
+        print(f"finished the record in {time.time() - t0:.0f} s, {g4._rss():.2f} GB peak", flush=True)
+        return
+    if years == 0:
         return
     engine.step(w, 4)                                     # one year to warm caches
     t0 = time.time()

@@ -14,7 +14,8 @@ from gates.g1_report import _spearman
 
 
 def _load(out: Path, pattern: str):
-    return [json.loads(f.read_text()) for f in sorted(out.glob(pattern))]
+    from gates.g4_report import _read                      # plain or published compressed (Codex review 049, 4)
+    return [_read(f) for f in sorted(list(out.glob(pattern)) + list(out.glob(pattern + ".gz")))]
 
 
 def _series(log):

@@ -19,8 +19,11 @@ on:
         description: "Planet number"
         required: true
       years:
-        description: "Years to profile"
+        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies)"
         default: "2"
+      copies:
+        description: "With -1: copies of the record for the report trial"
+        default: "20"
 
 permissions:
   contents: read
@@ -54,6 +57,11 @@ jobs:
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
+          if [ "${{ inputs.years }}" = "-1" ]; then
+            df -h . /tmp | sed 's/^/disk: /'
+            /usr/bin/time -v python -m gates.report_trial out/records/run_w${{ inputs.planet }}_s*.json ${{ inputs.copies }} /tmp/trial 2>&1 | grep -E "copies|report in|Maximum resident|Elapsed" || true
+            cp /tmp/trial/report.md out/trial_report.md || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
