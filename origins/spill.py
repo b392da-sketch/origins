@@ -160,8 +160,13 @@ def regrow(old, cap: int, fill=0):
         # file grown since: Codex rechecks of review 045): copied
     if m is not None:
         row = int(np.prod(tail, dtype=np.int64)) * dtype.itemsize
+        size = os.fstat(m.fd).st_size
         _reserve(m.fd, 0, cap * row)   # the whole length, every time: a retry after a failure reserves it all too
-        a = _map(m.fd, (cap,) + tail, dtype)             # the same file: the old rows are already there
+        try:
+            a = _map(m.fd, (cap,) + tail, dtype)
+        except BaseException:          # the file back to its length, so a retry grows it in place (recheck 2 of 047)
+            os.ftruncate(m.fd, size)
+            raise             # the same file: the old rows are already there
         if fill != 0:
             a[n:] = fill
         return a

@@ -51,7 +51,8 @@ def _env():
             "machine": platform.machine(), "cpu": _cpu(), "numpy_simd": _simd(),
             "openblas_coretype": __import__("os").environ.get("OPENBLAS_CORETYPE", ""),
             "numeric": __import__("origins.persist", fromlist=["x"]).numeric_settings(),
-            "arith": __import__("origins.persist", fromlist=["x"]).arithmetic()}   # what decides (recheck of 044)
+            "arith": __import__("origins.persist", fromlist=["x"]).arithmetic(),
+            "arith_recipe": __import__("origins.persist", fromlist=["x"]).ARITH_RECIPE}   # what decides (recheck of 044)
 
 
 def _simd():

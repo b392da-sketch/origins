@@ -728,6 +728,7 @@ class Review047(unittest.TestCase):
         from gates import g0, g2, g4
         d = Path(tempfile.mkdtemp())
         w = World.new(1, 2, g0._planet(1))                  # seed 2 ...
+        w.label = ""
         engine.step(w, 4)
         (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))  # ... under seed 1's name, with a matching sidecar
         (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}))
@@ -749,6 +750,7 @@ class Review047(unittest.TestCase):
         from gates import g0, g2, g3, g4
         d = Path(tempfile.mkdtemp())
         w = World.new(1, 1, g0._planet(1))
+        w.label = ""
         (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
         side = {"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}
         (d / "w1_s1.json").write_text(json.dumps(side))
@@ -875,7 +877,7 @@ class Review047Recheck(unittest.TestCase):
                 g4.worker([(1, 1)], 60, d, "")
             pr = g2.new_probe()
             pr["arm"] = "nopop"                           # a main job whose probe says nopop
-            w.label = None
+            w.label = ""
             (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
             (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "arm": "", "probe": pr}))
             with self.assertRaises(RuntimeError):
@@ -964,3 +966,119 @@ class Review048(unittest.TestCase):
             engine.step(w, 8)
         finally:
             P.GIFT_GOODS = old
+
+
+class Rechecks049(unittest.TestCase):
+    """Codex's rechecks 046 (4th), 047 (2nd), 048 (1st): each failed on main ab5e56d."""
+
+    def test_048_1_a_group_split_is_not_given_a_reason_that_was_not_recorded(self):
+        from origins import explain
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        a = w.living_bands()[0]
+        w.t = 8
+        nb = w.new_band(a.cell, parent=a.id)
+        note = explain.describe(w, {"band": nb.id})["causes"][0]["note"]
+        self.assertNotIn("as part of a people grown too large", note)   # (said so of a food-stress split before)
+        self.assertIn("not recorded", note)
+
+    def test_048_2_and_3_settings_from_the_archive_and_fingerprints_of_another_recipe(self):
+        import os
+        from origins import persist
+        w = World.new(1, 1, generate(1))
+        data = persist.to_bytes(w)
+        key = "OPENBLAS_CORETYPE"
+        old = os.environ.get(key)
+        os.environ[key] = "Sandybridge-test"               # restored under other settings, same fingerprint
+        try:
+            self.assertIn("other arithmetic settings", persist.from_bytes(data, w.planet).load_warning)
+        finally:
+            os.environ.pop(key) if old is None else os.environ.__setitem__(key, old)
+        mine = persist.arithmetic()
+        persist._ARITH[:] = ["0123456789abcdef"]           # an archive of the old recipe ...
+        rec = persist.ARITH_RECIPE
+        persist.ARITH_RECIPE = 1
+        try:
+            old_data = persist.to_bytes(w)
+        finally:
+            persist._ARITH[:] = [mine]
+            persist.ARITH_RECIPE = rec
+        self.assertEqual(persist.from_bytes(old_data, w.planet).load_warning, "")   # ... same settings: accepted
+
+    def test_047_2_1_and_046_4_archives_from_before_today_are_not_continued(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))               # no label: written as before 3 December 2026
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}))
+        real = engine.step
+
+        def stop(*_):
+            raise AssertionError("continued an archive from before 3 December 2026")
+        engine.step = stop
+        try:
+            with self.assertRaises(RuntimeError):
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step = real
+
+    def test_047_2_2_a_failed_mapping_gives_its_reservation_back(self):
+        import errno
+        from origins import spill
+        old = spill.SPILL_MIN
+        spill.SPILL_MIN = 4096
+        try:
+            a = spill.alloc((8192,), np.int8)
+            before = spill.reserved_bytes(a)
+            real = spill._map
+
+            def nomem(*x):
+                raise OSError(errno.ENOMEM, "no memory")
+            spill._map = nomem
+            try:
+                with self.assertRaises(OSError):
+                    spill.regrow(a, 16384)
+            finally:
+                spill._map = real
+            self.assertEqual(spill.reserved_bytes(a), before)              # (16,384 before)
+            b = spill.regrow(a, 16384)
+            self.assertTrue(spill.same_file(a, b))                         # grown in place on retry
+        finally:
+            spill.SPILL_MIN = old
+
+
+class Review049(unittest.TestCase):
+    """Codex review 049: findings 2 and 4 (failed on main ab5e56d)."""
+
+    def test_2_a_failed_final_write_leaves_no_result(self):
+        import tempfile
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        real = Path.write_text
+
+        def full(self_, text, *a, **k):
+            real(self_, text[:100], *a, **k)                # a short write, then the disk is full
+            raise OSError(27, "File too large")
+        out = g4.OUT
+        g4.OUT, Path.write_text = d, full
+        try:
+            with self.assertRaises(OSError):
+                g4.finish(w, 1, 1, 0.0, g2.new_probe(), "")
+        finally:
+            g4.OUT, Path.write_text = out, real
+        self.assertEqual(list(d.iterdir()), [])            # (an 8 KiB run_w1_s1.json that looked finished before)
+
+    def test_4_compressed_results_are_read(self):
+        import gzip
+        import json
+        import tempfile
+        from gates import g4_report as R
+        d = Path(tempfile.mkdtemp())
+        rec = json.loads((Path(__file__).resolve().parent / "fixtures" / "g4_small_record.json").read_text())
+        with gzip.open(d / "run_w1_s1.json.gz", "wt") as f:
+            json.dump(rec, f)
+        self.assertEqual([R._ident(r) for r in R._load(d)], ["w1_s1"])      # (none before)

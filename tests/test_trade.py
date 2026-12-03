@@ -1484,6 +1484,7 @@ class Review044Recheck2(unittest.TestCase):
         from gates import g0, g2, g4
         d = Path(tempfile.mkdtemp())
         w = World.new(1, 1, g0._planet(1))
+        w.label = ""
         mine = persist.arithmetic()
         persist._ARITH[:] = ["0123456789abcdef"]
         try:

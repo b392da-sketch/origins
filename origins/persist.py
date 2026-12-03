@@ -174,6 +174,8 @@ def _jsonable(x):
 
 
 _ARITH = []
+ARITH_RECIPE = 2     # which inputs the fingerprint hashes: 1 until 3 December 2026; 2 adds the simulation's own BLAS
+#                      shapes (Codex review 048). Fingerprints of different recipes are not compared (recheck of 048, 3)
 
 
 def arithmetic() -> str:
@@ -218,7 +220,7 @@ def numeric_settings() -> dict:
 def environment() -> dict:
     import platform
     return {"python": platform.python_version(), "numpy": np.__version__, "arith": arithmetic(),
-            "numeric": numeric_settings()}
+            "arith_recipe": ARITH_RECIPE, "numeric": numeric_settings()}
 
 
 def to_bytes(w: World, fast: bool = False) -> bytes:
@@ -489,7 +491,14 @@ def from_file(src, planet=None) -> World:
             w.load_warning = (f"saved with Python {saved_env['python']} / NumPy {saved_env['numpy']}, now running "
                               f"{now['python']} / {now['numpy']}: the world continues normally, but its "
                               f"future may differ slightly from the same save continued on the original versions")
-        elif saved_env and saved_env.get("arith") not in (None, now["arith"]):
+        elif saved_env and saved_env.get("numeric") is not None and saved_env["numeric"] != now["numeric"]:
+            # the settings that choose the arithmetic, from the archive itself: a fingerprint can collide (Codex's
+            # recheck of review 048, finding 2: Prescott and Sandybridge kernels shared one)
+            w.load_warning = (f"saved under other arithmetic settings ({saved_env['numeric']}; now {now['numeric']}): "
+                              f"the world continues normally, but its future may differ slightly from the same save "
+                              f"continued where it was made")
+        elif saved_env and saved_env.get("arith") not in (None, now["arith"]) \
+                and saved_env.get("arith_recipe", 1) == now["arith_recipe"]:
             w.load_warning = (f"saved where the floating-point arithmetic differed (fingerprint {saved_env['arith']}, "
                               f"settings {saved_env.get('numeric', {})}; now {now['arith']}, {now['numeric']}): the world "
                               f"continues normally, but its future may differ slightly from the same save continued "

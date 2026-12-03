@@ -113,8 +113,9 @@ def describe(w, ref: dict) -> dict:
         if origin is not None:
             causes = [{"event": origin}]
         elif b.parent >= 0:            # a group's split leaves no event: follow the parent the band records (Codex
-            causes = [{"note": f"split from {w.band_name(w.bands[b.parent])} in {when(w, b.founded)}, as part of a "
-                               f"people grown too large for its land (a group's split is not logged as an event)"},
+            causes = [{"note": f"split from {w.band_name(w.bands[b.parent])} in {when(w, b.founded)}. A group's "
+                               f"split is not logged as an event, so why it split (too many people for its land, or "
+                               f"too little food with better land in reach) is not recorded"},   # (recheck of 048, 1)
                       {"band": int(b.parent)}]                   # review 048, finding 1: it led to the founding)
         else:
             causes = [{"event": 0}]

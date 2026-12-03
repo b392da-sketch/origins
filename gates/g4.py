@@ -563,7 +563,7 @@ def _same_arithmetic(stages, env, name):
             raise RuntimeError(f"{name}: this stage's arithmetic settings {env['numeric']} differ from the stage from "
                                f"year {st.get('from_year')} ({st['numeric']}): the history would not replay; not "
                                f"continued")
-        if "arith" in st and st["arith"] != env["arith"]:
+        if "arith" in st and st["arith"] != env["arith"] and st.get("arith_recipe", 1) == env.get("arith_recipe", 1):
             raise RuntimeError(f"{name}: this stage's arithmetic (fingerprint {env['arith']}, settings "
                                f"{env.get('numeric')}) differs from the stage from year {st.get('from_year')} "
                                f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
@@ -606,6 +606,12 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 raise RuntimeError(f"checkpoint {cp.name}: holds planet {who[0]} seed {who[1]} (sidecar: planet "
                                    f"{side[0]} seed {side[1]}; arms {arms}), but the job is planet {ws} seed {rs} "
                                    f"arm '{arm}': not continued")
+            if getattr(w, "label", None) is None:
+                # an archive from before 3 December 2026: it carries no arm, may hold a polity log cut without its
+                # folded lifetimes, and an older arithmetic fingerprint. The gate starts fresh, so such archives are
+                # not continued (Codex's rechecks: 046 fourth, 047 second, 048 first)
+                raise RuntimeError(f"checkpoint {cp.name}: written before 3 December 2026 (no arm recorded); the "
+                                   f"gate continues only checkpoints written by its own code: start the history fresh")
             spent, pr = m["seconds"], m["probe"]
             pr["arm"] = arm                                  # the job's arm labels the result
         else:
