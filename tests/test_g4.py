@@ -1208,3 +1208,17 @@ class Review049Finding3(unittest.TestCase):
         keys = {(row[1], row[0]) for row in census}
         for o, nw in zip(old, new):
             self.assertEqual({k: v for k, v in o.items() if k in keys}, nw)
+
+    def test_the_report_holds_polity_rows_as_a_table_that_reads_back_the_same(self):
+        from gates import g4_report as R
+        rng = np.random.default_rng(3)
+        rows = [[int(y), int(p), int(rng.integers(0, 9)), int(rng.integers(0, 900)), 4, round(float(rng.random()), 2),
+                 round(float(rng.random() * 9), 2), 7, int(rng.integers(0, 4)), int(rng.integers(0, 500))]
+                + ([int(rng.integers(0, 3)), int(rng.integers(0, 2))] if p % 3 else [])
+                for y in range(0, 300, 10) for p in range(60)]
+        r = R._table({"polity_log": [list(x) for x in rows]})
+        self.assertNotIsInstance(r["polity_log"], list)
+        got = list(r["polity_log"])
+        self.assertEqual(got, rows)
+        self.assertEqual([type(v) for x in got for v in x], [type(v) for x in rows for v in x])
+        self.assertEqual(len(r["polity_log"]), len(rows))

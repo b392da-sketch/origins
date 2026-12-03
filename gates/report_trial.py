@@ -53,7 +53,7 @@ def report(src: Path, n: int, d: Path):
             [(4, s, a) for a in ("nocuration", "noprestige", "fourpartners") for s in (1, 2)]
     r = json.loads(text)
     for ws, rs, arm in names[:n]:
-        r["world_seed"], r["run_seed"], r["arm"] = ws, rs, arm or None
+        r["world_seed"], r["run_seed"], r["arm"] = ws, rs, arm      # ("" for the main arm, as the gate writes)
         (d / (f"run_w{ws}_s{rs}" + (f"_{arm}" if arm else "") + ".json")).write_text(json.dumps(r))
     del r, text
     gc.collect()

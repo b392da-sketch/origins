@@ -19,7 +19,7 @@ on:
         description: "Planet number"
         required: true
       years:
-        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare)"
+        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare; -3: the report trial alone, on the record artifact of run_id, named in artifact)"
         default: "2"
       copies:
         description: "With -1: copies of the record for the report trial"
@@ -53,6 +53,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-gate.txt
       - uses: actions/download-artifact@v4
+        if: inputs.years != '-3'
         with:
           name: ${{ inputs.artifact }}
           path: /tmp/ckpt
@@ -66,8 +67,15 @@ jobs:
           python -m gates.record_compare build /tmp/old /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/old 2>&1 | grep -v "^w[0-9]* s[0-9]*: record: largest"
           python -m gates.record_compare build $PWD /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/new
           python -m gates.record_compare compare out/old out/new /tmp/old | tee out/compare.txt
+      - uses: actions/download-artifact@v4          # a record built by an earlier -1 run
+        if: inputs.years == '-3'
+        with:
+          name: ${{ inputs.artifact }}
+          path: out/records
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
       - name: profile
-        if: inputs.years != '-2'
+        if: inputs.years != '-2' && inputs.years != '-3'
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
@@ -80,7 +88,7 @@ jobs:
           path: out/records/
           retention-days: 30
       - name: report trial
-        if: inputs.years == '-1'
+        if: inputs.years == '-1' || inputs.years == '-3'
         run: |
           df -h . /tmp | sed 's/^/disk: /'
           free -g | sed 's/^/memory: /'

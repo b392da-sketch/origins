@@ -32,12 +32,37 @@ REQUIRED_CHAINS = ("invention", "loss", "adoption", "goods arrival", "gift excha
 
 
 def _read(f: Path):
-    """One result, plain or as published compressed (results over 90 MiB are gzipped: Codex review 049, finding 4)."""
+    """One result, plain or as published compressed (results over 90 MiB are gzipped: Codex review 049, finding 4),
+    its polity rows held as a table (_table)."""
     if f.name.endswith(".gz"):
         import gzip
         with gzip.open(f, "rt") as g:
-            return json.load(g)
-    return json.loads(f.read_text())
+            return _table(json.load(g))
+    return _table(json.loads(f.read_text()))
+
+
+def _table(r):
+    """The record's polity rows as a table that reads back as the same rows (origins/sim/polity.py PolityLog: whole
+    numbers as int, load and capacity as float, rows of 10 values kept at 10), rather than lists: the largest part of
+    a planet-4 record once read, 147 MB as lists at year 11,113 (Codex review 049, finding 1: the report holds every
+    record at once)."""
+    rows = r.get("polity_log")
+    if not isinstance(rows, list) or len(rows) < 1000 or any(len(x) not in (10, 12) for x in rows):
+        return r
+    from origins.sim.polity import PolityLog as PL
+    wd = np.fromiter((len(x) for x in rows), dtype=np.int8, count=len(rows))
+    full = [x if len(x) == 12 else x + [0, 0] for x in rows]
+
+    def ints():
+        return np.array([[x[k] for k in PL.INTS] for x in full], dtype=np.int64)
+
+    def floats():
+        return np.array([[x[k] for k in PL.FLOATS] for x in full], dtype=np.float64)
+    t = PL.from_arrays(ints, floats, wd)
+    if any(a != b for a, b in zip(t, rows)):              # (a row that a table cannot hold exactly stays a list)
+        return r
+    r["polity_log"] = t
+    return r
 
 
 def _files(out: Path):
