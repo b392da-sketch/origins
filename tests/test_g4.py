@@ -1222,3 +1222,25 @@ class Review049Finding3(unittest.TestCase):
         self.assertEqual(got, rows)
         self.assertEqual([type(v) for x in got for v in x], [type(v) for x in rows for v in x])
         self.assertEqual(len(r["polity_log"]), len(rows))
+
+    def test_the_report_reads_the_same_with_every_long_part_on_disk(self):
+        import json
+        import shutil
+        import tempfile
+        from gates import g4_report as R
+        rec = json.loads((Path(__file__).resolve().parent / "fixtures" / "g4_small_record.json").read_text())
+        d = Path(tempfile.mkdtemp())
+        for k in range(3):
+            rec["world_seed"], rec["run_seed"] = k + 1, 1
+            (d / f"run_w{k + 1}_s1.json").write_text(json.dumps(rec))
+        a = R.report(d)
+        old = R.ON_DISK_ROWS
+        R.ON_DISK_ROWS = 0                              # every list of rows waits on disk
+        try:
+            recs = R._load(d)
+            self.assertTrue(any(isinstance(v, R._OnDisk) for v in recs[0].values()))
+            b = R.report(d)
+        finally:
+            R.ON_DISK_ROWS = old
+            shutil.rmtree(d, True)
+        self.assertEqual(a, b)

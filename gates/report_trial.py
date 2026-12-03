@@ -49,8 +49,11 @@ def report(src: Path, n: int, d: Path):
     memguard.start(f"report x{n}", every=30)
     d.mkdir(parents=True, exist_ok=True)
     text = src.read_text()
-    names = [(4, s, "") for s in range(1, 11)] + [(4, s, "nopop") for s in range(1, 5)] + \
-            [(4, s, a) for a in ("nocuration", "noprestige", "fourpartners") for s in (1, 2)]
+    # the G4a roster's twenty histories of a planet (main seeds 1-10, then the arms), planet 4 first, then the
+    # other four planets: 100 copies stand for a whole roster as large as planet 4's records (the worst case)
+    names = [(ws, s, a) for ws in (4, 1, 2, 3, 5) for s, a in
+             [(s, "") for s in range(1, 11)] + [(s, "nopop") for s in range(1, 5)] +
+             [(s, a) for a in ("nocuration", "noprestige", "fourpartners") for s in (1, 2)]]
     r = json.loads(text)
     for ws, rs, arm in names[:n]:
         r["world_seed"], r["run_seed"], r["arm"] = ws, rs, arm      # ("" for the main arm, as the gate writes)
@@ -63,7 +66,9 @@ def report(src: Path, n: int, d: Path):
     t0 = time.time()
     txt = g4_report.report(d)
     (d / "report.md").write_text(txt)
-    print(f"report x{n} in {time.time() - t0:.0f} s; peak {memguard.peak():.2f} GB anon", flush=True)
+    import hashlib
+    print(f"report x{n} in {time.time() - t0:.0f} s; peak {memguard.peak():.2f} GB anon; text "
+          f"{hashlib.sha256(txt.encode()).hexdigest()[:16]}", flush=True)
 
 
 if __name__ == "__main__":

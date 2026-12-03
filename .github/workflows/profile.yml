@@ -94,7 +94,7 @@ jobs:
           free -g | sed 's/^/memory: /'
           R=$(ls out/records/run_w${{ inputs.planet }}_s*.json)
           python -m gates.report_trial parts $R 2>&1 | tee out/trial_parts.txt || true
-          for N in 1 4 ${{ inputs.copies }}; do
+          for N in 1 4 20 ${{ inputs.copies }}; do
             rm -rf /tmp/trial
             python -m gates.report_trial report $R $N /tmp/trial 2>&1 | tee -a out/trial_report.txt || true
             cp /tmp/trial/report.md out/trial_report_x$N.md 2>/dev/null || true

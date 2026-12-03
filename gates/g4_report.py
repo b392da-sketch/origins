@@ -13,6 +13,7 @@ review 034).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -33,12 +34,12 @@ REQUIRED_CHAINS = ("invention", "loss", "adoption", "goods arrival", "gift excha
 
 def _read(f: Path):
     """One result, plain or as published compressed (results over 90 MiB are gzipped: Codex review 049, finding 4),
-    its polity rows held as a table (_table)."""
+    its polity rows held as a table (_table) and its other long lists of rows on disk until read (_OnDisk)."""
     if f.name.endswith(".gz"):
         import gzip
         with gzip.open(f, "rt") as g:
-            return _table(json.load(g))
-    return _table(json.loads(f.read_text()))
+            return _on_disk(_table(json.load(g)))
+    return _on_disk(_table(json.loads(f.read_text())))
 
 
 def _table(r):
@@ -62,6 +63,53 @@ def _table(r):
     if any(a != b for a, b in zip(t, rows)):              # (a row that a table cannot hold exactly stays a list)
         return r
     r["polity_log"] = t
+    return r
+
+
+ON_DISK_ROWS = 50_000          # parts with more rows than this wait on disk until read (_OnDisk)
+
+
+class _OnDisk:
+    """A long list of rows from a record, kept in a file until it is read: iterating reads it whole each time, and
+    nothing of it stays in memory between readings (Codex review 049, finding 1: the report holds all 100 records
+    while each check reads one part of each in turn). The report only iterates these parts (and asks their length);
+    shorter parts, and parts read as arrays (spec_log, gini_log), stay in memory."""
+
+    def __init__(self, rows):
+        import pickle
+        import tempfile
+        global _DISK
+        if _DISK is None:
+            import atexit
+            import shutil
+            _DISK = tempfile.mkdtemp(prefix="origins-report-")
+            atexit.register(shutil.rmtree, _DISK, True)
+        fd, self.path = tempfile.mkstemp(dir=_DISK, suffix=".pkl")
+        with os.fdopen(fd, "wb") as f:
+            pickle.dump(rows, f, protocol=pickle.HIGHEST_PROTOCOL)
+        self.n = len(rows)
+
+    def __len__(self):
+        return self.n
+
+    def __bool__(self):
+        return self.n > 0
+
+    def __iter__(self):
+        import pickle
+        with open(self.path, "rb") as f:
+            rows = pickle.load(f)
+        yield from rows
+
+
+_DISK = None
+
+
+def _on_disk(r):
+    """The record with its long lists of rows on disk (_OnDisk)."""
+    for k, v in list(r.items()):
+        if isinstance(v, list) and len(v) > ON_DISK_ROWS and k not in ("spec_log", "gini_log", "demog"):
+            r[k] = _OnDisk(v)
     return r
 
 
@@ -462,7 +510,7 @@ def report(out: Path) -> str:
     for r in runs:
         # summed when the record was built (gates/g3.py spell_tally; Codex review 049, finding 3), or here from the
         # spells of older records
-        st = r.get("disease_spell_tally") or spell_tally(r, r.get("disease_spells", []), r.get("end_year", 10 ** 9))
+        st = r.get("disease_spell_tally") or spell_tally(r, list(r.get("disease_spells", [])), r.get("end_year", 10 ** 9))
         p_years += st["p_years"]
         p_dense += st["p_dense"]
         n_wild += st["n_wild"]
@@ -478,7 +526,7 @@ def report(out: Path) -> str:
         # 12/13 longer ago or unknown: summed when the record is built (gates/g3.py contact_tally; Codex review 049,
         # finding 3), or here from the rows of older records
         from gates.g3 import contact_tally
-        ct = r.get("disease_contact") or contact_tally(r.get("disease_log", []))
+        ct = r.get("disease_contact") or contact_tally(list(r.get("disease_log", [])))
         for key in ("never", "recent", "long ago"):
             fc[key][0] += ct[key][0]
             fc[key][1] += ct[key][1]
