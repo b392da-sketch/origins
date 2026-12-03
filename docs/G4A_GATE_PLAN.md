@@ -54,6 +54,12 @@ The G4a record is the G3 record, so G3's checks can be re-run on it (check 1). I
 - **Writing against tenure (reported beside the checks, Ben, 21 November 2026).** The writing log (`writing_log`), every polity's history at tier 2 or above (kept whole), and writing's inventions with their stimulus.
 - **Traceability (check 11).** Sampled cause chains, 200 each, for inventions, losses, adoptions, goods' first arrivals, trade routes, new diseases and place names.
 
+**Files beside the record (Codex review 049, 4 December 2026).** Rows that no check reads one by one are kept beside each record, not in it, so a mature record stays small enough to build and to report on. Before the change, planet 4's record at year 11,113 could not be built within the runner's memory and would have been 551 MiB; now it takes about 4 minutes and is 70 MiB:
+- `run_….disease_log.npz` and `run_….disease_spells.npz`: the disease rows and spells. Check 10's sums are in the record (`disease_spell_tally`, `disease_contact`, `disease_log_rows`).
+- `run_….detail.json.gz`: the inventions, losses and recoveries, and inventions and losses by band. Checks 3 and 5 read the counts per census band-century, which are in the record (`census_counts`).
+
+These files are written before the record, and removed if the record is not written. They are kept in the report artifact (90 days) but not on the results branch. The report on 100 copies of planet 4's mature record (the worst case for the roster) took 50 minutes at a peak of 9.17 GB.
+
 ## How each check is measured (`gates/g4_report.py`)
 
 | # | Check | Measured as (after Codex review 034) | Pass mark |

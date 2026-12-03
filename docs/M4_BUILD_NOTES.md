@@ -1525,3 +1525,26 @@ The mapped files do not slow the simulation; the small gain over main comes from
   - **The arithmetic fingerprint:** it covers the simulation's own matrix shapes and the SVD, and gate stages must also share their arithmetic settings.
   - **Goods:** any left on a released row fail the invariants.
   - **No gift goods:** runs without them work.
+
+### After Codex review 049 (4 December 2026): the second pre-gate review, part 4, scale, performance and drift
+
+The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-claude.md`. All five findings were confirmed and fixed. Codex asked for two trials before dispatch, a mature finish and a full-roster report. Both ran on GitHub runners from pilot 9's checkpoint of planet 4 at year 11,113.
+
+- **The mature record could not be built.** On the reviewed code, `g3.finish` passed 14 GB and ran for more than 48 minutes before it was stopped. The cost was in Python rows that no check reads one by one:
+  - every cold event, decoded on each pass;
+  - 14.5 million disease rows;
+  - 8.86 million arrivals and spells;
+  - 1.21 million first adoptions.
+- **What changed:**
+  - **The event store** knows each event's kind, so the record reads only the kinds it uses.
+  - **Adoption routes** are counted without building rows.
+  - **Holdings and first adoptions** are kept as columns.
+  - **Kept polities** are chosen from the table's arrays.
+  - **The disease rows and spells**, and the technique and per-band rows, go into files beside the record. The record holds the sums that checks 3, 5 and 10 read.
+
+  Building the record now takes about 4 minutes, at a peak of 9.43 GB. The record is 70 MiB (551 MiB before). A tool, `gates/record_compare.py`, built the record with both versions of the code from one checkpoint of planet 4 (26.1 million events): every part matched.
+- **The report on 100 copies** of that record, the worst case for the roster, took 50 minutes at a peak of 9.17 GB. The report holds polity rows as a table and keeps other long lists on disk until a check reads them. Its text is unchanged.
+- **Writing the record:** it is written whole or not at all, and an unreadable result is dropped with its checkpoint kept.
+- **Compressed results:** the published compressed results are read.
+- **The plan:** it describes what the code measures, and it collects the launch configuration in one place.
+- **A test aid:** `gates/memguard.py` stops a measurement before it starves the runner, and prints where the program was. The first trial lost its runner and every log.
