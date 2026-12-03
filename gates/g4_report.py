@@ -447,21 +447,18 @@ def report(out: Path) -> str:
         f = r.get("disease_log_fields", [])
         if len(f) != 17:
             continue
-        contact_here = False
         # 3 how (2 = contact), 5 source's years of unbroken circulation, 8/9 never met, 10/11 within a generation,
-        # 12/13 longer ago or unknown
-        for row in r.get("disease_log", []):
-            if row[3] != 2 or row[5] < 25:
-                continue
-            contact_here = contact_here or (row[8] > 0 and (row[10] + row[12]) > 0)
-            for key, (pi, di) in {"never": (8, 9), "recent": (10, 11), "long ago": (12, 13)}.items():
-                fc[key][0] += max(row[pi], 0)
-                fc[key][1] += max(row[di], 0)
-            if row[8] > 0 and (row[10] + row[12]) > 0:                  # the same arrival reached both
-                mixed["never"][0] += row[8]
-                mixed["never"][1] += max(row[9], 0)
-                mixed["met"][0] += row[10] + row[12]
-                mixed["met"][1] += max(row[11], 0) + max(row[13], 0)
+        # 12/13 longer ago or unknown: summed when the record is built (gates/g3.py contact_tally; Codex review 049,
+        # finding 3), or here from the rows of older records
+        from gates.g3 import contact_tally
+        ct = r.get("disease_contact") or contact_tally(r.get("disease_log", []))
+        for key in ("never", "recent", "long ago"):
+            fc[key][0] += ct[key][0]
+            fc[key][1] += ct[key][1]
+        for key in ("never", "met"):
+            mixed[key][0] += ct[f"mixed {key}"][0]
+            mixed[key][1] += ct[f"mixed {key}"][1]
+        contact_here = ct["reached both"]
         meas10c += contact_here
     rate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in fc.items()}
     mrate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in mixed.items()}

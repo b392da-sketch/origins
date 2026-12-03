@@ -308,6 +308,9 @@ class EventStore:
     def __init__(self, events=()):
         import array
         self._offs = array.array("q")    # file position of each cold event, or -1 for one kept as a dict
+        self._kind = array.array("H")    # each cold event's kind, as a number (names in _names): the gates find
+        self._names: list = []           # events of a kind without reading every event (4 December 2026)
+        self._code: dict = {}
         self._keep: dict = {}            # index -> dict, for kinds in KEEP
         self._file = None
         self._end = 0
@@ -326,6 +329,11 @@ class EventStore:
         f.seek(self._end)
         chunk = []
         for x in self._hot[:n]:
+            k = self._code.get(x["kind"])
+            if k is None:
+                k = self._code[x["kind"]] = len(self._names)
+                self._names.append(x["kind"])
+            self._kind.append(k)
             if x["kind"] in self.KEEP:
                 self._keep[len(self._offs)] = x
                 self._offs.append(-1)
@@ -378,6 +386,32 @@ class EventStore:
             pos += len(line)
             yield _json.loads(line)
         yield from list(self._hot)
+
+    def ids_of(self, kinds) -> np.ndarray:
+        """Positions of the events of these kinds, in order, without reading the events (gates/; review 049)."""
+        kinds = set(kinds)
+        codes = [self._code[k] for k in kinds if k in self._code]
+        cold = np.flatnonzero(np.isin(np.frombuffer(self._kind, dtype=np.uint16), codes)) if codes and len(self._kind) \
+            else np.zeros(0, dtype=np.int64)
+        nc = len(self._offs)
+        hot = [nc + i for i, e in enumerate(self._hot) if e["kind"] in kinds]
+        return np.concatenate([cold.astype(np.int64), np.array(hot, dtype=np.int64)])
+
+    def of(self, kinds):
+        """The events of these kinds, in order (each read from its place)."""
+        for i in self.ids_of(kinds).tolist():
+            yield self[i]
+
+    def counts(self) -> dict:
+        """Events of each kind, without reading the events."""
+        out = {}
+        if len(self._kind):
+            for k, n in enumerate(np.bincount(np.frombuffer(self._kind, dtype=np.uint16)).tolist()):
+                if n:
+                    out[self._names[k]] = n
+        for e in self._hot:
+            out[e["kind"]] = out.get(e["kind"], 0) + 1
+        return out
 
     def __bool__(self):
         return len(self) > 0

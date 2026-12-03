@@ -968,6 +968,24 @@ class PolityLog:
     def __eq__(self, other):
         return list(self) == list(other) and getattr(self, "folded", {}) == getattr(other, "folded", {})
 
+    def rows_at(self, idx) -> list:
+        """The rows at these positions (counted from the first row in use), as lists, as iteration gives them. For
+        a gate record that keeps some polities' rows (gates/g3.py; Codex review 049, finding 3)."""
+        idx = np.asarray(idx, dtype=np.int64) + self.a
+        out = []
+        for x in range(0, len(idx), 65_536):
+            j = idx[x:x + 65_536]
+            ii, ff = self._i[j].tolist(), self._f[j].tolist()
+            ww = self._w[j].tolist() if self._w is not None else None
+            for r, (ri, rf) in enumerate(zip(ii, ff)):
+                row = [0] * self.WIDTH
+                for c, k in enumerate(self.INTS):
+                    row[k] = ri[c]
+                for c, k in enumerate(self.FLOATS):
+                    row[k] = rf[c]
+                out.append(row if ww is None or ww[r] == self.WIDTH else row[:ww[r]])
+        return out
+
     def arrays(self):
         """(whole numbers, loads, widths or None if every row has 12 values)."""
         a, n = self.a, self.n

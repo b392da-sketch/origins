@@ -232,6 +232,9 @@ def _splits(w):
     return [(int(at[i]), int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
 
 
+TRANS_KINDS = ("fission", "invention", "technique_adopted", "technique_lost", "technique_recovered")
+
+
 def transmission(w):
     """One pass over the events, in order, following each band's holding of each technique (Codex review 034,
     finding 6): how it came by it last (invented by its own line, or from others: an adoption names its source),
@@ -269,7 +272,12 @@ def transmission(w):
             k += 1
         for x in sorted(ready):
             split(x[3], x[4])
-    for i, e in enumerate(w.events):
+    # only the events that change a holding, each at its place (Codex review 049, finding 3: every event read was
+    # four minutes a pass at year 11,113). Splits due between two of them come before the second: nothing changes a
+    # holding in between, so each daughter takes what her mother held at her split, as before.
+    from gates import evq
+    for i in evq.ids(w, TRANS_KINDS).tolist():
+        e = w.events[i]
         due(i, e["t"])
         kind = e["kind"]
         if kind == "fission":
@@ -317,8 +325,9 @@ def extras(w, pr, rec, rng):
                             "could invent", "techniques it could invent", "techniques known", "farm share",
                             "alive at the next census"]
     rec["census"] = pr.get("census", [])
+    from gates import evq                        # events of a kind, not every event (Codex review 049, finding 3)
     inv, lost = [], []
-    for e in w.events:
+    for e in evq.of(w, ("invention", "technique_lost")):
         if e["kind"] == "invention":
             inv.append([e["t"] // 4, e["band"], e["data"].get("technique")])
         elif e["kind"] == "technique_lost":
@@ -393,7 +402,7 @@ def extras(w, pr, rec, rng):
         rec["land_cells"] = rows
         rec["land_exposure"] = {k: v for k, v in w.counts.items() if k.startswith("land_exp")}
         from origins.sim import minorlog
-        rec["land_events"] = {k: int(sum(1 for e in w.events if e["kind"] == k))
+        rec["land_events"] = {k: evq.count(w, k)
                               for k in ("land_hunger", "land_move", "land_abandoned", "land_game", "land_forest",
                                         "land_soil", "land_salt")}
         rec["land_events"]["land_move"] += minorlog.size(w, "land_move")   # older events and rows (review 039)
@@ -407,10 +416,10 @@ def extras(w, pr, rec, rng):
     # check 11: sampled cause chains by kind, and which kinds never happened
     from origins.sim import minorlog
     by_kind: dict = {}                                # label -> event ids; the compact log's rows follow them
-    for e in w.events:
-        k = CHAIN_KINDS.get(e["kind"])
-        if k is not None:
-            by_kind.setdefault(k, []).append(int(e["id"]))
+    for k in set(CHAIN_KINDS.values()):
+        ids_k = evq.ids(w, [kind for kind, kk in CHAIN_KINDS.items() if kk == k])
+        if len(ids_k):
+            by_kind[k] = ids_k.tolist()
     rows_of = {k: [(kind, minorlog.size(w, kind)) for kind in minorlog.KINDS if CHAIN_KINDS.get(kind) == k]
                for k in set(CHAIN_KINDS.values())}    # (Ben, 22 November 2026: millions of rows, not listed one by one)
 
@@ -453,21 +462,14 @@ def finish(w, ws, rs, seconds, pr, tag):
     t = step("G4 part", t)
     rec["record_seconds"] = round(time.time() - t0, 1)        # building the record, before writing (check 13)
     rec["stage_envs"] = pr.get("stage_envs", [])               # the machine of each stage (review 040)
-    OUT.mkdir(parents=True, exist_ok=True)
-    # written whole under a temporary name, then renamed: a failed write (a full disk) leaves no file that looks
-    # finished, and the history keeps its checkpoint (Codex review 049, finding 2)
-    dest = OUT / f"run_w{ws}_s{rs}{tag}.json"
-    tmp = dest.with_name(dest.name + ".part")
-    try:
-        text = json.dumps(rec)
-        t = step(f"serialised ({len(text) / 2 ** 20:.0f} MiB)", t)
-        tmp.write_text(text)
-        del text
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    tmp.replace(dest)
-    step("written", t)
+    # written whole under a temporary name, then renamed, its arrays first beside it: a failed write (a full disk)
+    # leaves no file that looks finished, and the history keeps its checkpoint (Codex review 049, finding 2)
+    st = [t]
+
+    def serialised(what):
+        st[0] = step(what, st[0])
+    g3.write_record(rec, OUT / f"run_w{ws}_s{rs}{tag}.json", serialised)
+    step("written", st[0])
     sizes = sorted(((len(json.dumps(v)), k) for k, v in rec.items()), reverse=True)[:12]
     print(f"{name}: record: largest parts " + ", ".join(f"{k} {n / 2 ** 20:.1f} MiB" for n, k in sizes), flush=True)
 

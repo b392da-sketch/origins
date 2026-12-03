@@ -64,6 +64,8 @@ mkdir -p out
 if ls gates/results_$GATE/*.json >/dev/null 2>&1; then
   cp gates/results_$GATE/*.json out/
 fi
+# a record's arrays beside it (the per-cell disease rows: Codex review 049, finding 3), kept with the job's results
+cp gates/results_$GATE/*.npz out/ 2>/dev/null || true
 # a finished history leaves no checkpoint; an unfinished one keeps its checkpoint for the next stage
 for J in ${JOBS//,/ }; do
   W=${J%%:*}; R=${J##*:}

@@ -72,10 +72,48 @@ def disease_spells(a, H, D):
             for i, j, dd, n in zip(first.tolist(), last.tolist(), deaths.tolist(), nd.tolist())]
 
 
+CONTACT_SOURCE_YEARS = 25      # G4a check 10: arrivals by contact from a cell where the disease had circulated this
+#                                long unbroken (the value G4's report has used since review 031)
+
+
+def contact_tally(a) -> dict:
+    """What G4a's check 10 reads from the per-cell disease rows (disease.LOG_FIELDS), summed over the arrivals by
+    contact (how 2) from a source that had circulated CONTACT_SOURCE_YEARS or more: people and deaths among those who
+    had never met the disease, met it within a generation, or longer ago; the same for arrivals that reached both
+    the never-met and the met; and whether any such arrival did. Summed when the record is built, so the record need
+    not carry millions of rows (Codex review 049, finding 3: pilot 9's rows took 7 GB as lists at year 11,113).
+    `a` is the rows as an array or as lists."""
+    a = np.asarray(a, dtype=np.float64).reshape(-1, 17) if len(a) else np.zeros((0, 17))
+    c = a[(a[:, 3] == 2) & (a[:, 5] >= CONTACT_SOURCE_YEARS)]
+    both = (c[:, 8] > 0) & ((c[:, 10] + c[:, 12]) > 0)
+    pos = np.maximum(c, 0)
+
+    def pair(m, pi, di):
+        return [float(pos[m, pi].sum()), float(pos[m, di].sum())]
+    allm = np.ones(len(c), dtype=bool)
+    met = [float((c[both, 10] + c[both, 12]).sum()), float((pos[both, 11] + pos[both, 13]).sum())]
+    return {"never": pair(allm, 8, 9), "recent": pair(allm, 10, 11), "long ago": pair(allm, 12, 13),
+            "mixed never": [float(c[both, 8].sum()), float(pos[both, 9].sum())], "mixed met": met,
+            "reached both": bool(both.any()), "rows": int(len(c))}
+
+
 def kept_polities(w, pl, rng) -> set:
     """Polities whose whole histories the record keeps: all of them up to 1,500; beyond, a sample of 1,500, plus every
     polity that ever held 5+ settlements, was ever a complex chiefdom or state, or had a band holding writing or
     scribes, so writing can be set against tenure (Codex review 033, finding 3)."""
+    if hasattr(pl, "arrays"):                        # the table's columns, not its rows as lists (review 049, 3)
+        from origins.sim import polity
+        ii = pl.arrays()[0]
+        col = polity.PolityLog.INTS.index
+        pid = ii[:, col(1)]
+        pids = np.unique(pid)
+        if len(pids) <= 1500:
+            return set(pids.tolist())
+        keep = set(int(x) for x in rng.choice(pids, 1500, replace=False))
+        keep |= set(np.unique(pid[ii[:, col(2)] >= 5]).tolist())
+        keep |= set(np.unique(pid[ii[:, col(8)] >= 2]).tolist())
+        keep |= {int(r[2]) for r in getattr(w, "tech_writing_log", []) if r[2] >= 0}
+        return keep
     pids = sorted({r[1] for r in pl})
     if len(pids) <= 1500:
         return set(pids)
@@ -122,8 +160,12 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     rec["polity_lifetimes"] = pl.lifetimes() if hasattr(pl, "lifetimes") else []
     rng = np.random.default_rng([ws, rs, 11])
     keep = kept_polities(w, pl, rng)                        # whole polity histories: sample polities, not rows
-    pl = [r for r in pl if r[1] in keep]
-    rec["polity_log"] = list(pl)                 # rows, as before (the log is a table since 29 November 2026)
+    if hasattr(pl, "rows_at"):                   # only the kept rows become lists (review 049, finding 3)
+        from origins.sim import polity as _pol
+        pid = pl.arrays()[0][:, _pol.PolityLog.INTS.index(1)]
+        rec["polity_log"] = pl.rows_at(np.flatnonzero(np.isin(pid, np.fromiter(keep, dtype=np.int64, count=len(keep)))))
+    else:
+        rec["polity_log"] = [r for r in pl if r[1] in keep]   # rows, as before
     rec["sec_stats"] = {str(k): v for k, v in w.sec_stats.items()}
     rec["polity_firsts"] = {k: w.events[e]["t"] // 4 for k, e in w.polity_firsts.items()}
     rec["polities_total"] = w.next_polity
@@ -152,23 +194,26 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     rec["herders_alive"] = int(sum(1 for b in w.living_bands() if pastoral.is_herder(w, b)))   # herding now
     rec["ever_herded_alive"] = int(sum(1 for i in live if hs is not None and i < len(hs) and hs[i] >= 0))
     rec["farming_bands_alive"] = int(sum(1 for i in live if w.farm_share[i] >= 0.5))
-    rec["took_up_herding"] = int(sum(1 for e in w.events if e["kind"] == "took_up_herding"))
-    rec["flights"] = int(sum(1 for e in w.events if e["kind"] == "flight"))
+    from gates import evq                        # events of a kind, not every event (Codex review 049, finding 3)
+    rec["took_up_herding"] = evq.count(w, "took_up_herding")
+    rec["flights"] = evq.count(w, "flight")
     # M4a technology: inventions, adoptions by route, losses (with the people within reach), what is held now
     if hasattr(w, "tech"):
         from origins.sim import technology as T
         tk = {"invention": [], "technique_adopted": [], "technique_lost": [], "technique_recovered": []}
-        for e in w.events:
-            if e["kind"] in tk:
-                d = e["data"]
-                tk[e["kind"]].append([e["t"] // 4, d.get("technique"), d.get("route"), d.get("practised"),
-                                      d.get("skilled"), d.get("connected"), d.get("band", e.get("band"))])
+        routes, wr_inv = {}, []
+        for e in evq.of(w, tk):
+            d = e["data"]
+            if e["kind"] == "technique_adopted":     # only counted by route: no row each (review 049, waste)
+                routes[d.get("route") or "contact"] = routes.get(d.get("route") or "contact", 0) + 1
+                continue
+            tk[e["kind"]].append([e["t"] // 4, d.get("technique"), d.get("route"), d.get("practised"),
+                                  d.get("skilled"), d.get("connected"), d.get("band", e.get("band"))])
+            if e["kind"] == "invention" and d.get("technique") == "writing":
+                wr_inv.append([e["t"] // 4, e["band"], d.get("stimulus", -1), d.get("stimulus_needed")])
         rec["tech_inventions"] = tk["invention"]
         rec["tech_losses"] = tk["technique_lost"]
         rec["tech_recovered"] = tk["technique_recovered"]
-        routes = {}
-        for r in tk["technique_adopted"]:
-            routes[r[2] or "contact"] = routes.get(r[2] or "contact", 0) + 1
         rec["tech_adoption_routes"] = routes
         ids = np.array(live, dtype=int)
         if len(ids):
@@ -181,12 +226,11 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
         # every 10 years, [year, band, polity, tier, is seat, scribes, writing level, practised now]
         rec["writing_log_fields"] = ["year", "band", "polity", "tier", "seat", "scribes", "writing", "practised"]
         rec["writing_log"] = getattr(w, "tech_writing_log", [])
-        rec["writing_inventions"] = [[e["t"] // 4, e["band"], e["data"].get("stimulus", -1),
-                                      e["data"].get("stimulus_needed")] for e in w.events
-                                     if e["kind"] == "invention" and e["data"].get("technique") == "writing"]
-        tsample = [{"event": e["id"]} for e in w.events if e["kind"] in tk]
-        if len(tsample) > 400:
-            tsample = [tsample[i] for i in sorted(rng.choice(len(tsample), 400, replace=False))]
+        rec["writing_inventions"] = wr_inv
+        tid = evq.ids(w, tk)
+        if len(tid) > 400:
+            tid = tid[sorted(rng.choice(len(tid), 400, replace=False))]
+        tsample = [{"event": int(i)} for i in tid]
         tok = [explain.resolvable(w, r, good=w.__dict__.setdefault("_gate_good", set())) for r in tsample]
         rec["tech_explain_checked"], rec["tech_explain_resolvable"] = len(tok), int(sum(tok))
     # M4a place names: every place with its layers (year, language, how, heard from), no forms
@@ -202,7 +246,7 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
         rec["diseases_retired"] = [{k: v for k, v in dz.items() if k != "event"}
                                    for dz in (getattr(w, "diseases_retired", None) or [])]
         rec["disease_counts"] = {k: v for k, v in w.counts.items() if k in ("dz_retired", "dz_blocked_starts")}
-        obs = [e for e in w.events if e["kind"] == "outbreak" and "disease" in e["data"]]
+        obs = [e for e in evq.of(w, ("outbreak",)) if "disease" in e["data"]]
         rec["disease_outbreaks"] = [[e["t"] // 4, e["data"]["disease"], e["data"]["cells"], e["data"]["deaths"]]
                                     for e in obs]
         # the per-cell record (Codex reviews 028-030; disease.LOG_FIELDS). Every arrival row is kept (new, again
@@ -211,8 +255,12 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
         from origins.sim import disease as _dz
         a = _dz.log_array(w)                     # the array itself, not lists (Codex review 037, finding 2)
         H = _dz.LOG_FIELDS.index("how (0 new, 1 again from its animals, 2 contact, 3 kept)")
+        # every arrival row stays in the history's files beside its record (`<record>.disease_log.npz`), and the record
+        # carries what check 10 reads from them (Codex review 049, finding 3: 7 GB as lists in a mature history)
         arr = a[a[:, H] != 3]
-        rec["disease_log"] = [[float(v) if j == _dz.LOG_FLOAT else int(v) for j, v in enumerate(r)] for r in arr.tolist()]
+        rec["_arrays"] = {"disease_log": arr}
+        rec["disease_log_rows"] = int(len(arr))
+        rec["disease_contact"] = contact_tally(arr)
         rec["disease_log_fields"] = _dz.LOG_FIELDS
         spells = disease_spells(a, H, _dz.LOG_DEATHS)
         rec["disease_spells"] = spells
@@ -240,16 +288,47 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     if len(wl) > 8000:
         wl = [wl[i] for i in sorted(rng.choice(len(wl), 8000, replace=False))]
     rec["war_log"] = wl
-    sample = [{"event": e["id"]} for e in w.events if e["kind"] in POLITY_EVENTS]
-    if len(sample) > 400:
-        sample = [sample[i] for i in sorted(rng.choice(len(sample), 400, replace=False))]
+    sid = evq.ids(w, POLITY_EVENTS)
+    if len(sid) > 400:
+        sid = sid[sorted(rng.choice(len(sid), 400, replace=False))]
+    sample = [{"event": int(i)} for i in sid]
     ok = [explain.resolvable(w, r, good=w.__dict__.setdefault("_gate_good", set())) for r in sample]
     rec["polity_explain_checked"], rec["polity_explain_resolvable"] = len(ok), int(sum(ok))
     OUT.mkdir(parents=True, exist_ok=True)
     tag = "" if institutions else "_noinst"
     if not write:                                       # G4a adds its own measurements first (gates/g4.py)
         return rec
-    (OUT / f"run_w{ws}_s{rs}{tag}.json").write_text(json.dumps(rec))
+    write_record(rec, OUT / f"run_w{ws}_s{rs}{tag}.json")
+
+
+def write_record(rec, dest: Path, step=None):
+    """The record as JSON, whole or not at all (written under a temporary name, then renamed: Codex review 049,
+    finding 2), with its arrays (rec["_arrays"], taken out of the record) in `<name>.<array>.npz` beside it, written
+    first, so a record never exists without them."""
+    arrays = rec.pop("_arrays", {}) or {}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmps = []
+    try:
+        for k, a in arrays.items():
+            side = dest.with_name(dest.name[:-len(".json")] + f".{k}.npz")
+            t = side.with_name(side.name + ".part")
+            tmps.append(t)
+            with open(t, "wb") as f:
+                np.savez_compressed(f, rows=a)
+            t.replace(side)
+            tmps.append(side)                    # removed again if the record itself is not written
+        text = json.dumps(rec)
+        if step:
+            step(f"serialised ({len(text) / 2 ** 20:.0f} MiB)")
+        tmp = dest.with_name(dest.name + ".part")
+        tmps.append(tmp)
+        tmp.write_text(text)
+        del text
+        tmp.replace(dest)
+    except BaseException:
+        for t in tmps:
+            t.unlink(missing_ok=True)
+        raise
 
 
 def worker(jobs, budget, ckpt: Path, institutions: bool):

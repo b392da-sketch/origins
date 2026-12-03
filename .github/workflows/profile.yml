@@ -19,11 +19,14 @@ on:
         description: "Planet number"
         required: true
       years:
-        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies)"
+        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare)"
         default: "2"
       copies:
         description: "With -1: copies of the record for the report trial"
         default: "20"
+      old_ref:
+        description: "With -2: the commit whose record builder is compared"
+        default: ""
 
 permissions:
   contents: read
@@ -43,6 +46,8 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -53,7 +58,16 @@ jobs:
           path: /tmp/ckpt
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
+      - name: compare records
+        if: inputs.years == '-2'
+        run: |
+          mkdir -p out
+          git worktree add /tmp/old ${{ inputs.old_ref }}
+          python -m gates.record_compare build /tmp/old /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/old 2>&1 | grep -v "^w[0-9]* s[0-9]*: record: largest"
+          python -m gates.record_compare build $PWD /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/new
+          python -m gates.record_compare compare out/old out/new | tee out/compare.txt
       - name: profile
+        if: inputs.years != '-2'
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile

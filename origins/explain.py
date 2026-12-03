@@ -132,9 +132,13 @@ def _fission_of(w, band_id: int):
     if m < n:                                            # a different (shorter) event store: start again
         n, idx = 0, {}
     if m > n:
-        new = iter(w.events) if n == 0 else (w.events[i] for i in range(n, m))   # read in order from the start
+        if hasattr(w.events, "ids_of"):                  # only the fissions, read where they are (review 049)
+            at = w.events.ids_of(("fission",))
+            new = (w.events[i] for i in at[(at >= n) & (at < m)].tolist())
+        else:
+            new = iter(w.events) if n == 0 else (w.events[i] for i in range(n, m))   # read in order from the start
         for k, e in enumerate(new):
-            if n + k >= m:
+            if e["id"] >= m:
                 break
             if e["kind"] == "fission":
                 idx.setdefault(e["data"].get("new_band"), e["id"])
