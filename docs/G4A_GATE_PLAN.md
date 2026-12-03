@@ -42,13 +42,13 @@ The G4a record is the G3 record, so G3's checks can be re-run on it (check 1). I
 - **A century census of bands (for checks 2, 3 and 5).** Every 100 simulated years, for up to 2,000 living bands, drawn at random from the gate's own sampling stream (not the simulation's):
   - the people within reach (two rings, as invention uses);
   - the skilled practitioners within reach;
-  - the strongest need of any technique the band could invent;
-  - the number of techniques it knows, and how many of them it practises;
+  - the mean need over the techniques the band could invent (`mean_need`), and how many it could invent (`n_elig`);
+  - the number of techniques it knows (`known`);
   - its share of work in farming.
 
   Inventions and losses per band in each century are counted from the events.
-- **Where each technique came from (check 4).** For each living band at the end, for each technique it knows: whether the band or one of its ancestor bands invented it, or it came from others. The answer is worked out from the invention events and the bands' parent links, with no new simulation state.
-- **Spread by distance (check 4).** For each technique, the cell and year of its first invention. For each band's first adoption of it, the cell and year (up to 20,000 rows, sampled). The report works out contact steps as cell steps over land on the planet's grid.
+- **Where each technique came from (check 4).** For each living band at the end, for each technique it knows: whether its own line invented it, or it came from others, and how many hand-on steps it lies from an invention. This is worked out in one pass over the events (`g4.transmission`). Daughters take their mother's records at the place among the events where they were founded (`founded_ev`). A loss sets a record aside, and a recovery from writing restores it.
+- **Spread by steps (check 4).** For each technique, the cell and year of its first invention. For each band's first adoption of it, the cell, the year and the number of hand-on steps along the chain of sources (up to 20,000 rows, sampled). The steps are counted along the observed chain of sources, not as distance on the grid.
 - **Fall-off of goods (check 7).** At the end, each good's holdings per person by cell steps from its nearest source. Each year, the food given by partners in need, beside the share of bands short of food that year.
 - **The land (check 9).** At the end, for every lived-in cell: fertility, salt, slow and fast game, forest, the year its use began, whether it is irrigated, and the hunting pressure. Also the land's exposure census (`land_exp_*`) and the counts of `land_hunger` and `land_move` events.
 - **Writing against tenure (reported beside the checks, Ben, 21 November 2026).** The writing log (`writing_log`), every polity's history at tier 2 or above (kept whole), and writing's inventions with their stimulus.
@@ -103,8 +103,18 @@ Ben approved the plan on 21 November 2026.
 **Fifteen stages (Ben, 29 November 2026):** pilots 6a and 6b (kernels pinned) showed planet 4 adding about 480, then 370 years a stage by year 8,800. On that trend it reaches about year 10,100 in ten stages, about 1,150 years short of its target, year 11,248. Ben chose more stages over more speed work first, a nearer target year, or dropping the pinning. The workflow now allows 15 stages of 4.5 hours, which keeps the target year and exact replay. A planet-4 history takes about three days on the runners; the other planets finish in their first stages as before. Memory no longer limits the stages: old records are kept on disk (review 045, merged 29 November 2026). Without them, the saves at years 8,828 and 10,920 had peaked at 14.1 and 15.3 GB against the runner's 16 GB.
 
 **Twenty-four stages (Ben, 1 December 2026):** planet 4 kept slowing after year 9,000. Pilot 7 (old records on disk) added 439, 416, 326 and 261 years in stages 6 to 9. A profile of two years from its checkpoint at year 9,657 (`gates/profile_ckpt.py`, workflow `profile.yml`; 5.76 million people, 48,197 bands) found:
-- **the time is the simulation itself**, growing with the world. The gate's yearly probe and census take 0.1 s a year.
+- **the time is the simulation itself**, growing with the world. The gate's explicit yearly probe and census calls take 0.1 s a year. The profile does not install the gate's land and seasonal-help observers, so their cost is not in that figure (Codex review 049, finding 5).
 - **runners differ by about half:** the same year took 40.2 s on one and 59.4 s on another.
 - **the time is spread across many systems:** trade 22%, technology's invention candidates 16%, conflict 15%, polities 11%, trade partnerships 10%, band fission and merging 9%.
 
 Planet 4 was projected to need about 18 to 20 stages. Ben chose to raise the limit to 24, over speed work before the gate or a nearer target year. A history skips stages it does not need, so the other planets are unaffected. A planet-4 history may take up to about five days. Speed work on those systems stays in the scale note after G4a.
+
+**Launch configuration (as of 4 December 2026, after reviews 044 to 049):**
+- **The roster:** `gates/requests/g4a.json`, 100 single-history jobs, with the code from `main` copied to the `gate` branch.
+- **Stages:** up to 24 stages of 4.5 hours.
+- **Arithmetic:** NumPy pinned to x86-64-v3, OpenBLAS to Haswell, with one thread.
+- **The resume guard:** each stage records the arithmetic fingerprint and its settings. A stage whose arithmetic or settings differ from its history's earlier stages stops, as does a checkpoint whose planet, seed or arm differs from the job's.
+- **Checkpoints:** only those written by this code are continued.
+- **The polity log:** kept whole, up to 40 million rows.
+- **The final record:** written whole or not at all.
+- **Seshat:** the comparison of technology against scale (`docs/M4_SPECIFICATION_v1.md`) is not measured, and the report says so.

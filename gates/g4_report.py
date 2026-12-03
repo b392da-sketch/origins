@@ -516,8 +516,9 @@ def report(out: Path) -> str:
     secs = [r["seconds"] for r in allr]
     recs = [r.get("record_seconds", 0) for r in allr]
     checks.append(("13. Speed (no mark)", None,
-                   f"simulation {min(secs) / 3600:.1f}–{max(secs) / 3600:.1f} h per history (median "
-                   f"{np.median(secs) / 3600:.1f} h); building the record {max(recs) / 60:.0f} min at most"))
+                   f"worker time {min(secs) / 3600:.1f}–{max(secs) / 3600:.1f} h per history (median "
+                   f"{np.median(secs) / 3600:.1f} h; simulating, plus saving and restoring between stages); building "
+                   f"the record {max(recs) / 60:.0f} min at most (before writing it; Codex review 049, finding 5)"))
     add("| Check | Result | Evidence |")
     add("|---|---|---|")
     for name, ok, ev in checks:
