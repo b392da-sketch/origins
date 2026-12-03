@@ -40,10 +40,23 @@ def peak() -> float:
     return max(PEAK[0], _anon())
 
 
+def _where(main_id, depth=4) -> str:
+    """Where the main thread is now: its innermost frames in this project's code (4 December 2026: the second trial
+    stopped inside g3.finish without saying where)."""
+    import traceback
+    f = sys._current_frames().get(main_id)
+    if f is None:
+        return "?"
+    st = [fr for fr in traceback.extract_stack(f) if "/gates/" in fr.filename or "/origins/" in fr.filename]
+    return " < ".join(f"{fr.filename.rsplit('/', 2)[-2]}/{fr.filename.rsplit('/', 1)[-1]}:{fr.lineno} {fr.name}"
+                      for fr in reversed(st[-depth:]))
+
+
 def start(label: str, every: float = 30.0) -> None:
     floor = float(os.environ.get("ORIGINS_MEM_FLOOR_GB", 1.5))
     limit = float(os.environ.get("ORIGINS_MEM_LIMIT_GB", "inf"))
     t0 = time.time()
+    main_id = threading.main_thread().ident
 
     def run():
         last = 0.0
@@ -53,12 +66,12 @@ def start(label: str, every: float = 30.0) -> None:
             now = time.time() - t0
             if av < floor or a > limit:
                 print(f"[memguard {label}] STOPPED at {now:.0f} s: {a:.2f} GB anon (peak {PEAK[0]:.2f}), "
-                      f"{av:.2f} GB available", flush=True)
+                      f"{av:.2f} GB available; at {_where(main_id, 12)}", flush=True)
                 sys.stdout.flush()
                 os._exit(9)
             if now - last >= every:
-                print(f"[memguard {label}] {now:.0f} s: {a:.2f} GB anon (peak {PEAK[0]:.2f}), {av:.2f} GB available",
-                      flush=True)
+                print(f"[memguard {label}] {now:.0f} s: {a:.2f} GB anon (peak {PEAK[0]:.2f}), {av:.2f} GB available; "
+                      f"at {_where(main_id)}", flush=True)
                 last = now
             time.sleep(0.2)
 
