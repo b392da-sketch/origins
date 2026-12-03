@@ -55,21 +55,53 @@ def disease_spells(a, H, D):
     """Unbroken runs of a disease on a cell from the per-cell log array (rows: year, disease, cell, how at column H,
     ..., herders, people around, deaths at column D): [disease, cell, first year, last year, years, deaths, years where
     herds and dense populations met, people around in the first year]. A run continues while the next row of the
-    same disease and cell is the next year and kept (how 3)."""
+    same disease and cell is the next year and kept (how 3).
+
+    Rows are put in order (disease, cell, year) by one number made of the three, which orders them exactly as sorting
+    by the three did, with a few arrays the length of the log rather than a dozen (Codex review 049, finding 3: the
+    per-cell log of a mature history has tens of millions of rows)."""
     if not len(a):
         return []
-    o = np.lexsort((a[:, 0], a[:, 2], a[:, 1]))                          # by disease, cell, year
-    yr, dz, cl, how = a[o, 0], a[o, 1], a[o, 2], a[o, H]
-    start = np.ones(len(o), dtype=bool)
-    start[1:] = (dz[1:] != dz[:-1]) | (cl[1:] != cl[:-1]) | (yr[1:] != yr[:-1] + 1) | (how[1:] != 3)
+    yr = a[:, 0].astype(np.int64)
+    dz = a[:, 1].astype(np.int64)
+    cl = a[:, 2].astype(np.int64)
+    if min(yr.min(), dz.min(), cl.min()) < 0:            # (never expected: the original three-key sort)
+        o = np.lexsort((a[:, 0], a[:, 2], a[:, 1]))
+        Y = C = None
+        ks = None
+    else:
+        Y, C = int(yr.max()) + 2, int(cl.max()) + 1      # Y: a group's next year can never run into the next group
+        key = (dz * C + cl) * Y + yr
+        del yr, dz, cl
+        o = np.argsort(key, kind="stable")
+        ks = key[o]
+        del key
+    how = a[o, H] != 3
+    if ks is not None:
+        start = np.ones(len(o), dtype=bool)
+        start[1:] = (ks[1:] != ks[:-1] + 1) | how[1:]
+    else:
+        yo, do, co = a[o, 0], a[o, 1], a[o, 2]
+        start = np.ones(len(o), dtype=bool)
+        start[1:] = (do[1:] != do[:-1]) | (co[1:] != co[:-1]) | (yo[1:] != yo[:-1] + 1) | how[1:]
+    del how
     first = np.flatnonzero(start)
+    del start
     last = np.r_[first[1:], len(o)] - 1
-    near = a[o, -2]
-    dense = ((a[o, -3] >= SPELL_HERDERS) & (near >= SPELL_AROUND)).astype(np.int64)
-    deaths = np.add.reduceat(a[o, D], first)
+    dense = ((a[o, -3] >= SPELL_HERDERS) & (a[o, -2] >= SPELL_AROUND)).astype(np.int64)
     nd = np.add.reduceat(dense, first)
-    return [[int(dz[i]), int(cl[i]), int(yr[i]), int(yr[j]), int(j - i + 1), int(dd), int(n), int(near[i])]
-            for i, j, dd, n in zip(first.tolist(), last.tolist(), deaths.tolist(), nd.tolist())]
+    del dense
+    deaths = np.add.reduceat(a[o, D], first)
+    near0 = a[o[first], -2]
+    if ks is not None:
+        k0, k1 = ks[first], ks[last]
+        dz0, cl0, y0, y1 = k0 // Y // C, k0 // Y % C, k0 % Y, k1 % Y
+    else:
+        dz0, cl0, y0, y1 = do[first], co[first], yo[first], yo[last]
+    return [[int(d), int(c), int(f), int(l), int(j - i + 1), int(dd), int(n), int(nr)]
+            for d, c, f, l, i, j, dd, n, nr in zip(dz0.tolist(), cl0.tolist(), y0.tolist(), y1.tolist(),
+                                                   first.tolist(), last.tolist(), deaths.tolist(), nd.tolist(),
+                                                   near0.tolist())]
 
 
 CONTACT_SOURCE_YEARS = 25      # G4a check 10: arrivals by contact from a cell where the disease had circulated this
@@ -95,6 +127,19 @@ def contact_tally(a) -> dict:
     return {"never": pair(allm, 8, 9), "recent": pair(allm, 10, 11), "long ago": pair(allm, 12, 13),
             "mixed never": [float(c[both, 8].sum()), float(pos[both, 9].sum())], "mixed met": met,
             "reached both": bool(both.any()), "rows": int(len(c))}
+
+
+def _rows_where(a, mask):
+    """The rows of `a` where `mask` holds, in a mapped file when large (origins/spill.py), copied a block at a time,
+    so a mature history's millions of rows do not sit in memory (Codex review 049, finding 3)."""
+    from origins import spill
+    out = spill.alloc((int(mask.sum()),) + a.shape[1:], a.dtype)
+    j = 0
+    for x in range(0, len(a), 1 << 20):
+        blk = a[x:x + (1 << 20)][mask[x:x + (1 << 20)]]
+        out[j:j + len(blk)] = blk
+        j += len(blk)
+    return out
 
 
 def kept_polities(w, pl, rng) -> set:
@@ -142,10 +187,14 @@ def _cut_before(w, pl) -> bool:
     return False
 
 
-def finish(w, ws, rs, seconds, pr, institutions, write=True):
+def finish(w, ws, rs, seconds, pr, institutions, write=True, step=None):
+    """The G3 record. `step(what)`, if given, is called after each large part (G4a logs each part's time and memory:
+    Codex review 049, finding 3)."""
     from origins import explain, params
     from origins.sim import polity
+    step = step or (lambda what: None)
     rec = g2.finish(w, ws, rs, seconds, pr, params.STORAGE, write=False)
+    step("G2 part")
     rec["institutions"] = institutions
     rec["after_first"] = after_first()
     pl = w.polity_log
@@ -159,6 +208,7 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     rec["polity_lifetimes_fields"] = ["polity"] + polity.PolityLog.FOLD_FIELDS[1:]
     rec["polity_lifetimes"] = pl.lifetimes() if hasattr(pl, "lifetimes") else []
     rng = np.random.default_rng([ws, rs, 11])
+    step(f"polity lifetimes ({len(rec['polity_lifetimes']):,})")
     keep = kept_polities(w, pl, rng)                        # whole polity histories: sample polities, not rows
     if hasattr(pl, "rows_at"):                   # only the kept rows become lists (review 049, finding 3)
         from origins.sim import polity as _pol
@@ -197,6 +247,7 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
     from gates import evq                        # events of a kind, not every event (Codex review 049, finding 3)
     rec["took_up_herding"] = evq.count(w, "took_up_herding")
     rec["flights"] = evq.count(w, "flight")
+    step(f"polity rows ({len(rec['polity_log']):,} of {len(pl):,} kept)")
     # M4a technology: inventions, adoptions by route, losses (with the people within reach), what is held now
     if hasattr(w, "tech"):
         from origins.sim import technology as T
@@ -233,10 +284,12 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
         tsample = [{"event": int(i)} for i in tid]
         tok = [explain.resolvable(w, r, good=w.__dict__.setdefault("_gate_good", set())) for r in tsample]
         rec["tech_explain_checked"], rec["tech_explain_resolvable"] = len(tok), int(sum(tok))
+    step("technology")
     # M4a place names: every place with its layers (year, language, how, heard from), no forms
     if getattr(w, "places", None) is not None:
         rec["places"] = [{"kind": p["kind"], "size": round(float(p["size"]), 3),
                           "layers": [[l[0] // 4, l[1], l[3], l[4]] for l in p["layers"]]} for p in w.places]
+    step("places")
     # M4a diseases: the named diseases, and each year's epidemic of each (year, disease, cells, deaths, new/passed
     # again/by contact/kept), with whether its cause chain resolves (sampled)
     if getattr(w, "diseases", None) is not None:
@@ -257,13 +310,14 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
         H = _dz.LOG_FIELDS.index("how (0 new, 1 again from its animals, 2 contact, 3 kept)")
         # every arrival row stays in the history's files beside its record (`<record>.disease_log.npz`), and the record
         # carries what check 10 reads from them (Codex review 049, finding 3: 7 GB as lists in a mature history)
-        arr = a[a[:, H] != 3]
+        arr = _rows_where(a, a[:, H] != 3)
         rec["_arrays"] = {"disease_log": arr}
         rec["disease_log_rows"] = int(len(arr))
         rec["disease_contact"] = contact_tally(arr)
         rec["disease_log_fields"] = _dz.LOG_FIELDS
         spells = disease_spells(a, H, _dz.LOG_DEATHS)
         rec["disease_spells"] = spells
+        step(f"disease rows ({len(a):,}; {len(arr):,} arrivals, {len(spells):,} spells)")
         # each spell counts its years where herds and dense populations met (Codex review 031, finding 2; counted
         # here rather than kept year by year since review 037)
         rec["disease_spell_fields"] = ["disease", "cell", "first year", "last year", "years", "deaths",
@@ -276,6 +330,7 @@ def finish(w, ws, rs, seconds, pr, institutions, write=True):
             smp = [smp[i] for i in sorted(rng.choice(len(smp), 200, replace=False))]
         rec["disease_explain_checked"] = len(smp)
         rec["disease_explain_resolvable"] = int(sum(explain.resolvable(w, r, good=w.__dict__.setdefault("_gate_good", set())) for r in smp))
+    step("diseases")
     # conflict
     from origins.state import CAUSES
     fv = pr.get("fv_deaths")

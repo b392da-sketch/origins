@@ -233,6 +233,137 @@ def _splits(w):
 
 
 TRANS_KINDS = ("fission", "invention", "technique_adopted", "technique_lost", "technique_recovered")
+_HOW = (None, "own", "others")
+
+
+class _Holdings:
+    """Each band's record of each technique, as arrays rather than a dict of lists per band (Codex review 049,
+    finding 3: at year 11,113 the dicts took about 4 GB). A band is "held" once it has had any record, as a key of
+    the dict was: a daughter takes her mother's records only if the mother is held and she is not. Read back as
+    the dict was: hold[band] -> {technique: [how, steps]}, steps None where a source's own steps were unknown."""
+
+    def __init__(self, nb, keys):
+        self.keys = list(keys)
+        self.col = {k: i for i, k in enumerate(self.keys)}
+        shape = (max(int(nb), 1), len(self.keys))
+        self.how = np.zeros(shape, dtype=np.int8)          # 0 none, 1 own, 2 others
+        self.steps = np.full(shape, -1, dtype=np.int32)    # -1: not known (None)
+        self.lhow = np.zeros(shape, dtype=np.int8)         # the record set aside by a loss
+        self.lsteps = np.full(shape, -1, dtype=np.int32)
+        self.seen = np.zeros(shape, dtype=bool)            # adopted at least once
+        self.held = np.zeros(shape[0], dtype=bool)
+
+    def _fit(self, b, t=None):
+        """(row, column), growing the arrays for a band or technique not yet seen."""
+        c = None
+        if t is not None:
+            c = self.col.get(t)
+            if c is None:
+                c = self.col[t] = len(self.keys)
+                self.keys.append(t)
+        rows, cols = self.how.shape
+        if b >= rows or (c is not None and c >= cols):
+            r2, c2 = max(rows, 2 * rows if b >= rows else rows, b + 1), max(cols, len(self.keys))
+            for name, fill in (("how", 0), ("steps", -1), ("lhow", 0), ("lsteps", -1), ("seen", False)):
+                a = getattr(self, name)
+                g = np.full((r2, c2), fill, dtype=a.dtype)
+                g[:rows, :cols] = a
+                setattr(self, name, g)
+            h = np.zeros(r2, dtype=bool)
+            h[:rows] = self.held
+            self.held = h
+        return b, c
+
+    def __contains__(self, b):
+        return 0 <= b < len(self.held) and bool(self.held[b])
+
+    def record(self, b, t):
+        if b not in self:
+            return None
+        c = self.col.get(t)
+        if c is None or not self.how[b, c]:
+            return None
+        s = int(self.steps[b, c])
+        return [_HOW[self.how[b, c]], None if s < 0 else s]
+
+    def put(self, b, t, how, steps):
+        b, c = self._fit(b, t)
+        self.held[b] = True
+        self.how[b, c] = _HOW.index(how)
+        self.steps[b, c] = -1 if steps is None else steps
+
+    def copy(self, child, mother):
+        """The daughter takes her mother's records, if the mother is held and she is not."""
+        if child in self or mother not in self:
+            return
+        child, _ = self._fit(child)
+        self.held[child] = True
+        self.how[child], self.steps[child] = self.how[mother], self.steps[mother]
+
+    def lose(self, b, t):
+        if b not in self or t not in self.col or not self.how[b, self.col[t]]:
+            return
+        c = self.col[t]
+        self.lhow[b, c], self.lsteps[b, c] = self.how[b, c], self.steps[b, c]
+        self.how[b, c], self.steps[b, c] = 0, -1
+
+    def recover(self, b, t):
+        c = self.col.get(t)
+        if c is None or b >= len(self.held) or not self.lhow[b, c]:
+            return
+        self.held[b] = True
+        self.how[b, c], self.steps[b, c] = self.lhow[b, c], self.lsteps[b, c]
+        self.lhow[b, c], self.lsteps[b, c] = 0, -1
+
+    def first_time(self, b, t):
+        b, c = self._fit(b, t)
+        if self.seen[b, c]:
+            return False
+        self.seen[b, c] = True
+        return True
+
+    def get(self, b, default=None):
+        if b not in self:
+            return default
+        return {k: self.record(b, k) for k in self.keys if self.how[b, self.col[k]]}
+
+    def __getitem__(self, b):
+        if b not in self:
+            raise KeyError(b)
+        return self.get(b)
+
+
+class _Rows:
+    """First adoptions as columns, read back as rows [year, band, technique, cell, steps, route] (review 049)."""
+
+    def __init__(self):
+        import array
+        self.c = [array.array("q") for _ in range(5)]          # year, band, technique, cell, steps (-1: None)
+        self.r = array.array("q")                              # route
+        self.names, self.code = [], {}
+
+    def _n(self, v):
+        k = self.code.get(v)
+        if k is None:
+            k = self.code[v] = len(self.names)
+            self.names.append(v)
+        return k
+
+    def append(self, year, band, t, cell, steps, route):
+        for col, v in zip(self.c, (year, band, self._n(t), cell, -1 if steps is None else steps)):
+            col.append(int(v))
+        self.r.append(self._n(route))
+
+    def __len__(self):
+        return len(self.c[0])
+
+    def __getitem__(self, i):
+        y, b, t, cell, s = (col[i] for col in self.c)
+        return [y, b, self.names[t], cell, None if s < 0 else s, self.names[self.r[i]]]
+
+    def __iter__(self):
+        for i in range(len(self)):
+            yield self[i]
 
 
 def transmission(w):
@@ -244,20 +375,22 @@ def transmission(w):
     (Codex's rechecks of review 046: a group's split leaves no event, and learning from migrants and losses happen in
     the same tick). For bands from saves without that place, at the start of the tick she was founded in. A loss
     sets the record aside, and a recovery from the people's own written record restores it (review 046, finding 3);
-    a technique lost and learned again counts as learned. Returns (holdings now, first adoptions, first inventions)."""
-    hold: dict = {}                                  # band -> {technique: [how, steps]}
-    lost: dict = {}                                  # (band, technique) -> the record before the loss
-    first = []                                       # [year, band, technique, cell, steps, route]
+    a technique lost and learned again counts as learned. Returns (holdings now, first adoptions, first inventions).
+
+    The records are arrays (_Holdings) and only the events that change a holding are read, each at its place (Codex
+    review 049, finding 3: at year 11,113 every event read was four minutes a pass, and the records about 4 GB as
+    dicts). Splits due between two such events come before the second: nothing changes a holding in between, so
+    each daughter takes what her mother held at her split, as before."""
+    from origins.sim import technology as T
+    from gates import evq
+    hold = _Holdings(getattr(w, "next_band", 0), T.KEYS)
+    first = _Rows()                                  # [year, band, technique, cell, steps, route]
     firsts: dict = {}                                # technique -> (year, cell) of its first invention
-    seen = set()
     sp = _splits(w)
     by_ev = [x for x in sp if x[0] >= 0]
     by_tick = sorted((x for x in sp if x[0] < 0), key=lambda x: (x[1], x[2]))
     j = k = 0
 
-    def split(child, mother):
-        if child not in hold and mother in hold:
-            hold[child] = {t: list(v) for t, v in hold[mother].items()}
     def due(i, t):
         """Splits due before event i (at tick t): those placed before it, and older ones of a tick up to t, in the
         order they happened: by tick, an older one (start of its tick) before a placed one of the same tick (Codex's
@@ -271,49 +404,42 @@ def transmission(w):
             ready.append((by_tick[k][1], 0, -1, by_tick[k][2], by_tick[k][3]))
             k += 1
         for x in sorted(ready):
-            split(x[3], x[4])
-    # only the events that change a holding, each at its place (Codex review 049, finding 3: every event read was
-    # four minutes a pass at year 11,113). Splits due between two of them come before the second: nothing changes a
-    # holding in between, so each daughter takes what her mother held at her split, as before.
-    from gates import evq
+            hold.copy(x[3], x[4])
     for i in evq.ids(w, TRANS_KINDS).tolist():
         e = w.events[i]
         due(i, e["t"])
         kind = e["kind"]
         if kind == "fission":
             nb_ = e["data"].get("new_band")
-            if nb_ is not None and e["band"] in hold and int(nb_) not in hold:
-                hold[int(nb_)] = {t: list(v) for t, v in hold[e["band"]].items()}
+            if nb_ is not None:
+                hold.copy(int(nb_), e["band"])
             continue
         t = e["data"].get("technique")
         if t is None:
             continue
         b = e["band"]
         if kind == "invention":
-            hold.setdefault(b, {})[t] = ["own", 0]
+            hold.put(b, t, "own", 0)
             firsts.setdefault(t, (e["t"] // 4, e["cell"]))
         elif kind == "technique_adopted":
             src = e["data"].get("source")
-            prev = hold.get(int(src), {}).get(t) if src is not None else None
+            prev = hold.record(int(src), t) if src is not None else None
             steps = prev[1] + 1 if prev is not None and prev[1] is not None else None
-            hold.setdefault(b, {})[t] = ["others", steps]
-            if (b, t) not in seen:
-                seen.add((b, t))
-                first.append([e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route")])
+            hold.put(b, t, "others", steps)
+            if hold.first_time(b, t):
+                first.append(e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route"))
         elif kind == "technique_lost":
-            r = hold.get(b, {}).pop(t, None)
-            if r is not None:
-                lost[(b, t)] = r
+            hold.lose(b, t)
         elif kind == "technique_recovered":
-            r = lost.pop((b, t), None)
-            if r is not None:
-                hold.setdefault(b, {})[t] = r
+            hold.recover(b, t)
     due(float("inf"), float("inf"))
     return hold, first, firsts
 
 
-def extras(w, pr, rec, rng):
-    """The G4a measurements added to a G3 record (docs/G4A_GATE_PLAN.md)."""
+def extras(w, pr, rec, rng, step=None):
+    """The G4a measurements added to a G3 record (docs/G4A_GATE_PLAN.md). `step(what)`, if given, is called after
+    each large part (review 049, finding 3)."""
+    step = step or (lambda what: None)
     from origins import explain
     from origins.sim import technology as T
     from origins import params as P
@@ -336,7 +462,9 @@ def extras(w, pr, rec, rng):
     rec["inventions_by_band"] = inv
     rec["losses_by_band"] = lost
     # check 4: provenance and transmission steps from the events (finding 6)
+    step("inventions and losses")
     hold, first, firsts = transmission(w)
+    step(f"transmission ({len(hold.held):,} bands, {len(first):,} first adoptions)")
     share = []
     for b in live:
         known = [T.KEYS[k] for k in np.nonzero(w.tech[b.id] > 0)[0]]
@@ -379,6 +507,7 @@ def extras(w, pr, rec, rng):
     rec["help_fields"] = ["band-seasons with partners", "of them short before help", "food short before help",
                           "food given to them", "band-seasons helped"]
     rec["help_by_year"] = pr.get("help", {})
+    step("goods and help")
     # check 9: every cell ever cropped or hunted, with its land now, its crop factor first and last, years cropped,
     # years irrigated, unbroken cropping by villages, mean hunting pressure and rain
     if getattr(w, "fertility", None) is not None:
@@ -413,6 +542,7 @@ def extras(w, pr, rec, rng):
         rec["g1_language_pairs"] = g1.sample_state(w)["language_pairs"]
     except Exception as ex:                          # noqa: BLE001 (recorded, never silent)
         rec["g1_language_pairs_error"] = repr(ex)
+    step("land and language pairs")
     # check 11: sampled cause chains by kind, and which kinds never happened
     from origins.sim import minorlog
     by_kind: dict = {}                                # label -> event ids; the compact log's rows follow them
@@ -455,11 +585,15 @@ def finish(w, ws, rs, seconds, pr, tag):
     def step(what, t):                     # each part's time and memory, in the log (Codex review 049, finding 3)
         print(f"{name}: record: {what} in {time.time() - t:.0f} s; {_mem_line()}", flush=True)
         return time.time()
-    t = time.time()
-    rec = g3.finish(w, ws, rs, seconds, pr, True, write=False)
-    t = step("G3 part", t)
-    extras(w, pr, rec, np.random.default_rng([ws, rs, 41]))
-    t = step("G4 part", t)
+    st = [time.time()]
+
+    def part(what):
+        st[0] = step(what, st[0])
+    rec = g3.finish(w, ws, rs, seconds, pr, True, write=False, step=part)
+    part("G3 part done")
+    extras(w, pr, rec, np.random.default_rng([ws, rs, 41]), step=part)
+    part("G4 part done")
+    t = st[0]
     rec["record_seconds"] = round(time.time() - t0, 1)        # building the record, before writing (check 13)
     rec["stage_envs"] = pr.get("stage_envs", [])               # the machine of each stage (review 040)
     # written whole under a temporary name, then renamed, its arrays first beside it: a failed write (a full disk)
