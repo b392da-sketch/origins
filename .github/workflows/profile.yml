@@ -57,11 +57,26 @@ jobs:
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
-          if [ "${{ inputs.years }}" = "-1" ]; then
-            df -h . /tmp | sed 's/^/disk: /'
-            /usr/bin/time -v python -m gates.report_trial out/records/run_w${{ inputs.planet }}_s*.json ${{ inputs.copies }} /tmp/trial 2>&1 | grep -E "copies|report in|Maximum resident|Elapsed" || true
-            cp /tmp/trial/report.md out/trial_report.md || true
-          fi
+      # the record first, on its own (4 December 2026: the first review-049 trial lost its runner, and with it every
+      # log and output), so a later measurement can start from it without finishing the history again
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.years == '-1'
+        with:
+          name: record-${{ inputs.history }}-${{ inputs.artifact }}
+          path: out/records/
+          retention-days: 30
+      - name: report trial
+        if: inputs.years == '-1'
+        run: |
+          df -h . /tmp | sed 's/^/disk: /'
+          free -g | sed 's/^/memory: /'
+          R=$(ls out/records/run_w${{ inputs.planet }}_s*.json)
+          python -m gates.report_trial parts $R 2>&1 | tee out/trial_parts.txt || true
+          for N in 1 4 ${{ inputs.copies }}; do
+            rm -rf /tmp/trial
+            python -m gates.report_trial report $R $N /tmp/trial 2>&1 | tee -a out/trial_report.txt || true
+            cp /tmp/trial/report.md out/trial_report_x$N.md 2>/dev/null || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

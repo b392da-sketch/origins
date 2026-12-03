@@ -17,6 +17,8 @@ from gates.g0 import _planet
 
 def main():
     src, planet, years, out = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+    from gates import memguard                            # a lost runner keeps no log (4 December 2026)
+    memguard.start("profile", every=120)
     t0 = time.time()
     w = persist.from_file(src, _planet(planet))
     print(f"restored year {w.year} in {time.time() - t0:.0f} s; {w.population():,} people, "
