@@ -1082,3 +1082,87 @@ class Review049(unittest.TestCase):
         with gzip.open(d / "run_w1_s1.json.gz", "wt") as f:
             json.dump(rec, f)
         self.assertEqual([R._ident(r) for r in R._load(d)], ["w1_s1"])      # (none before)
+
+
+class Review049Finding3(unittest.TestCase):
+    """Codex review 049, finding 3: building a mature record read every event a dozen times and turned millions of
+    rows into lists (4 December 2026: pilot 9's year-11,113 record ran a runner out of memory). The parts below
+    must give what the old passes gave."""
+
+    def test_events_of_a_kind_without_reading_every_event(self):
+        from origins.state import EventStore
+        old = EventStore.HOT, EventStore.BATCH
+        EventStore.HOT, EventStore.BATCH = 3, 5
+        try:
+            kinds = ["a", "b", "outbreak", "c"]
+            ev = EventStore({"id": i, "t": i, "kind": kinds[(i * 7) % 4], "data": {}} for i in range(41))
+            self.assertGreater(len(ev._offs), 0)
+            self.assertGreater(len(ev._hot), 0)
+            want = [e["id"] for e in ev if e["kind"] in ("b", "outbreak")]
+            self.assertEqual(ev.ids_of(["b", "outbreak"]).tolist(), want)
+            self.assertEqual([e["id"] for e in ev.of(["b", "outbreak"])], want)
+            self.assertEqual(ev.ids_of(["never"]).tolist(), [])
+            cnt = {}
+            for e in ev:
+                cnt[e["kind"]] = cnt.get(e["kind"], 0) + 1
+            self.assertEqual(ev.counts(), cnt)
+        finally:
+            EventStore.HOT, EventStore.BATCH = old
+
+    def test_check_10_sums_equal_the_rows(self):
+        from gates.g3 import contact_tally
+        rng = np.random.default_rng(5)
+        rows = rng.integers(-1, 40, size=(400, 17)).astype(float)
+        rows[:, 3] = rng.integers(0, 4, 400)
+        rows[:, 7] = rng.random(400)
+        fc = {"never": [0, 0], "recent": [0, 0], "long ago": [0, 0]}
+        mixed = {"never": [0, 0], "met": [0, 0]}
+        here = False
+        for row in rows.tolist():                       # the report's loop before review 049
+            if row[3] != 2 or row[5] < 25:
+                continue
+            here = here or (row[8] > 0 and (row[10] + row[12]) > 0)
+            for key, (pi, di) in {"never": (8, 9), "recent": (10, 11), "long ago": (12, 13)}.items():
+                fc[key][0] += max(row[pi], 0)
+                fc[key][1] += max(row[di], 0)
+            if row[8] > 0 and (row[10] + row[12]) > 0:
+                mixed["never"][0] += row[8]
+                mixed["never"][1] += max(row[9], 0)
+                mixed["met"][0] += row[10] + row[12]
+                mixed["met"][1] += max(row[11], 0) + max(row[13], 0)
+        ct = contact_tally(rows)
+        for k in fc:
+            self.assertEqual(ct[k], fc[k])
+        self.assertEqual(ct["mixed never"], mixed["never"])
+        self.assertEqual(ct["mixed met"], mixed["met"])
+        self.assertEqual(ct["reached both"], here)
+        self.assertEqual(contact_tally(rows.tolist()), ct)          # older records: the rows as lists
+        self.assertEqual(contact_tally([])["rows"], 0)
+
+    def test_kept_polities_from_the_table_equal_those_from_the_rows(self):
+        from gates import g3
+        from origins.sim.polity import PolityLog
+        rng = np.random.default_rng(2)
+        rows = [[int(y), int(p), int(rng.integers(0, 8)), 1, 2, round(float(rng.random()), 2),
+                 round(float(rng.random()), 2), 3, int(rng.integers(0, 4)), 0, 1, 0]
+                for y in range(0, 400, 10) for p in rng.choice(3000, 60, replace=False)]
+        pl = PolityLog(rows)
+
+        class W:
+            tech_writing_log = [[0, 1, 17, 0, 0, 0, 0, 0]]
+        a = g3.kept_polities(W, pl, np.random.default_rng([1, 1, 11]))
+        b = g3.kept_polities(W, list(pl), np.random.default_rng([1, 1, 11]))
+        self.assertEqual(a, b)
+        idx = np.flatnonzero(np.isin(pl.arrays()[0][:, 1], list(a)))
+        self.assertEqual(pl.rows_at(idx), [r for r in pl if r[1] in a])
+
+    def test_the_disease_rows_stay_beside_the_record(self):
+        import json
+        import tempfile
+        from gates import g3
+        d = Path(tempfile.mkdtemp())
+        rows = np.arange(34, dtype=float).reshape(2, 17)
+        rec = {"status": "completed", "_arrays": {"disease_log": rows}}
+        g3.write_record(rec, d / "run_w1_s1.json")
+        self.assertNotIn("_arrays", json.loads((d / "run_w1_s1.json").read_text()))
+        self.assertTrue(np.array_equal(np.load(d / "run_w1_s1.disease_log.npz")["rows"], rows))
