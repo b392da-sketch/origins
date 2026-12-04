@@ -124,3 +124,5 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
   The test fails on `4226126`. It also scans `origins/` and `gates/` for every parameter mapping that is walked. Each must be listed as order-sensitive or as reviewed order-free, so a new walk cannot slip past the digest.
 
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.
+
+The full suite passes (420 tests).
