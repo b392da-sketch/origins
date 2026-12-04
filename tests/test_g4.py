@@ -756,7 +756,7 @@ class Review047(unittest.TestCase):
         (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
         pr = g2.new_probe()                              # its stages as current code records them
         pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year)}]
-        side = {"t": int(w.t), "seconds": 0.0, "probe": pr}
+        side = {"t": int(w.t), "seconds": 0.0, "probe": pr, "archive_sha256": g4._sha256(d / "w1_s1.zip")}
         (d / "w1_s1.json").write_text(json.dumps(side))
         before = ((d / "w1_s1.zip").read_bytes(), (d / "w1_s1.json").read_text())
         real = Path.write_text
@@ -1388,43 +1388,93 @@ class Rechecks049c(unittest.TestCase):
     """Codex's second recheck of review 049 (findings 1 and 2) and third recheck of review 048, 4 December 2026 (each
     failed on main 9746a37)."""
 
-    # a stand-in for gh: a release is a folder under $GHDIR; "drop" loses every asset (an upload that failed)
-    GH = r"""#!/bin/bash
-cmd="$1 $2"; tag="$3"; shift 3
-d="$GHDIR/$tag"
-case "$cmd" in
-  "release view")
-    [ -d "$d" ] || exit 1
-    if [ "$1" = --repo ] && [ "$3" = --json ]; then
-      for f in "$d"/*; do [ -f "$f" ] && printf '%s\t%s\n' "$(basename "$f")" "$(stat -c %s "$f")"; done
-    fi ;;
-  "release create"|"release upload")
-    mkdir -p "$d"
-    for a in "$@"; do case "$a" in --*) break ;; esac; [ "${GHMODE:-}" = drop ] || cp "$a" "$d/"; done ;;
-esac
+    # a stand-in for gh: a release is a folder under $GHDIR, an asset's id is its name. GHMODE: "drop" loses every
+    # upload; "flip" changes one byte of every upload (same name and size); "flip1" only of the first upload.
+    GH = r"""#!/usr/bin/env python3
+import os, re, shutil, sys
+from pathlib import Path
+a = sys.argv[1:]
+root = Path(os.environ["GHDIR"]); mode = os.environ.get("GHMODE", "")
+def opt(name):
+    return a[a.index(name) + 1] if name in a else None
+def files(rest):
+    out = []
+    for x in rest:
+        if x.startswith("--"):
+            break
+        out.append(x)
+    return out
+def put(d, fs):
+    d.mkdir(parents=True, exist_ok=True)
+    for f in fs:
+        if mode == "drop":
+            continue
+        b = bytearray(Path(f).read_bytes())
+        flag = root / ".flipped"
+        if mode == "flip" or (mode == "flip1" and not flag.exists()):
+            b[-5] ^= 1
+            flag.write_text("x")
+        (d / Path(f).name).write_bytes(bytes(b))
+if a[:2] == ["release", "view"]:
+    d = root / a[2]
+    if not d.is_dir():
+        sys.exit(1)
+    if "--json" in a:
+        for f in sorted(d.iterdir()):
+            print(f"{f.name}\t{f.stat().st_size}")
+elif a[:2] == ["release", "create"]:
+    put(root / a[2], files(a[3:]))
+elif a[:2] == ["release", "upload"]:
+    d = root / a[2]
+    if not d.is_dir():
+        sys.exit(1)
+    put(d, files(a[3:]))
+elif a[:2] == ["release", "download"]:
+    d = root / a[2]
+    fs = [f for f in d.iterdir()] if d.is_dir() else []
+    if not fs:
+        sys.exit(1)
+    for f in fs:
+        shutil.copy(f, Path(opt("--dir")) / f.name)
+elif a[0] == "api" and "DELETE" in a:
+    m = re.match(r"repos/[^/]+/[^/]+/releases/assets/(.+)", a[-1])
+    for d in root.iterdir():
+        if d.is_dir() and (d / m.group(1)).exists():
+            (d / m.group(1)).unlink()
+elif a[0] == "api":
+    tag = re.match(r"repos/[^/]+/[^/]+/releases/tags/(.+)", a[1]).group(1)
+    name = re.search(r'select\(\.name == "([^"]+)"\)', opt("--jq")).group(1)
+    if (root / tag / name).exists():
+        print(name)
+else:
+    sys.exit(2)
 """
 
     @classmethod
-    def _report(cls, wrap=None, publish=False, mode=""):
+    def _report(cls, wrap=None, publish=False, mode="", t=None, attempt="1"):
         """The real gates/report_job.sh with a stand-in gate whose report prints a line and one record of 64 KiB.
         `wrap` ("gzip") puts a failing wrapper first on PATH (Codex's reproduction). With `publish`, the job runs
-        for real against a local bare repository and the stand-in gh above."""
+        for real against a local bare repository and the stand-in gh above. A `t` from an earlier call reruns the
+        job there (the same run, another attempt)."""
         import json
         import os
         import shutil
         import subprocess
         import tempfile
         root = Path(__file__).resolve().parent.parent
-        t = Path(tempfile.mkdtemp())
-        (t / "gates").mkdir()
+        first = t is None
+        t = Path(tempfile.mkdtemp()) if first else t
+        (t / "gates").mkdir(exist_ok=True)
         for f in ("report_job.sh", "push_results.sh", "__init__.py"):
             shutil.copy(root / "gates" / f, t / "gates" / f)
         (t / "gates" / "fakegate.py").write_text("print('# report')\n")
-        (t / "artifacts" / "run-w1s1").mkdir(parents=True)
+        (t / "artifacts" / "run-w1s1").mkdir(parents=True, exist_ok=True)
         (t / "artifacts" / "run-w1s1" / "run_w1_s1.json").write_text(json.dumps({"x": "y" * 65536}))
         (t / "req.json").write_text(json.dumps({"gate": "fakegate", "label": "x", "years": 1}))
         bin_ = t / "bin"
-        bin_.mkdir()
+        bin_.mkdir(exist_ok=True)
+        for f in bin_.iterdir():
+            f.unlink()
         if wrap == "gzip":      # writes the first ten bytes and fails, as Codex's wrapper
             real = shutil.which("gzip")
             (bin_ / "gzip").write_text(f'#!/bin/bash\nif [ "$1" = -t ]; then exec {real} "$@"; fi\n'
@@ -1433,11 +1483,14 @@ esac
         (bin_ / "gh").write_text(cls.GH)
         (bin_ / "gh").chmod(0o755)
         bare = t / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        if first:
+            subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PYTHONPATH": str(t), "TMPDIR": str(t),
                "REHEARSAL": "0" if publish else "1", "REPO": str(bare) if publish else "",
-               "GHDIR": str(t / "releases"), "GHMODE": mode, "GITHUB_REPOSITORY": "o/r", "SHA": "abc", "RUN_ID": "7"}
+               "GHDIR": str(t / "releases"), "GHMODE": mode, "GITHUB_REPOSITORY": "o/r", "SHA": "abc", "RUN_ID": "7",
+               "RUN_ATTEMPT": attempt}
         env.pop("ORIGINS_MEMGUARD", None)
+        (t / "releases").mkdir(exist_ok=True)
         p = subprocess.run(["bash", "gates/report_job.sh", "req.json"], cwd=t, env=env, capture_output=True,
                            text=True)
         return p, t
@@ -1446,7 +1499,7 @@ esac
         p, t = self._report("gzip", publish=True)
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("could not be compressed whole", p.stdout)
-        self.assertFalse((t / "releases").exists())             # no release
+        self.assertEqual(list((t / "releases").iterdir()), [])  # no release
         self.assertFalse((t / "pub").exists())                  # and nothing for git
 
     def test_ben_records_go_to_a_release_and_the_report_to_git(self):
@@ -1454,7 +1507,7 @@ esac
         import subprocess
         p, t = self._report(publish=True)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        rel = t / "releases" / "gate-x-7"
+        rel = t / "releases" / "gate-x-7-1"
         self.assertEqual(sorted(f.name for f in rel.iterdir()), ["run_w1_s1.json.gz"])
         self.assertEqual(gzip.decompress((rel / "run_w1_s1.json.gz").read_bytes()),
                          (t / "gates" / "results_fakegate" / "run_w1_s1.json").read_bytes())
@@ -1476,6 +1529,71 @@ esac
         r = subprocess.run(["git", "-C", str(t / "remote.git"), "rev-parse", "--verify", "-q", "gate-results"],
                            capture_output=True)
         self.assertNotEqual(r.returncode, 0)                    # git names no records that are not there
+
+    def test_049r3_1_a_failed_rerun_leaves_the_published_release_whole(self):
+        import subprocess
+        p, t = self._report(publish=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p2, _ = self._report(publish=True, mode="drop", t=t, attempt="2")     # Actions' rerun of the same run
+        self.assertEqual(p2.returncode, 9, p2.stdout + p2.stderr)
+        self.assertEqual([f.name for f in (t / "releases" / "gate-x-7-1").iterdir()], ["run_w1_s1.json.gz"])
+        run = subprocess.run(["git", "-C", str(t / "remote.git"), "show", "gate-results:results/x/RUN.txt"],
+                             capture_output=True, text=True).stdout
+        self.assertIn("release gate-x-7-1 ", run)                 # the published report names the whole release
+
+    def test_049r3_2_a_changed_byte_in_the_release_is_not_published(self):
+        import subprocess
+        p, t = self._report(publish=True, mode="flip")
+        self.assertEqual(p.returncode, 9, p.stdout + p.stderr)
+        r = subprocess.run(["git", "-C", str(t / "remote.git"), "rev-parse", "--verify", "-q", "gate-results"],
+                           capture_output=True)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_049r3_2_a_changed_byte_is_replaced_and_then_published(self):
+        import gzip
+        p, t = self._report(publish=True, mode="flip1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        g = (t / "releases" / "gate-x-7-1" / "run_w1_s1.json.gz").read_bytes()
+        self.assertEqual(gzip.decompress(g), (t / "gates" / "results_fakegate" / "run_w1_s1.json").read_bytes())
+
+    def test_048r4_a_sidecar_from_another_run_is_refused(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        for case in ("another run", "its own"):
+            d = Path(tempfile.mkdtemp())
+            w = World.new(1, 1, g0._planet(1))
+            w.label = ""
+            (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+            other = World.new(1, 1, g0._planet(1))
+            other.label = ""
+            other.next_band += 1                           # same tick, identity, arm and arithmetic; another world
+            (d / "other.zip").write_bytes(persist.to_bytes(other))
+            pr = g2.new_probe()
+            pr["arm"] = ""
+            pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year)}]
+            sha = g4._sha256(d / ("other.zip" if case == "another run" else "w1_s1.zip"))
+            (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr, "arm": "",
+                                                      "archive_sha256": sha}))
+            real = engine.step
+
+            class Stepped(Exception):
+                pass
+
+            def stop(*_):
+                raise Stepped
+            engine.step = stop
+            try:
+                if case == "another run":
+                    with self.assertRaises(RuntimeError) as e:
+                        g4.worker([(1, 1)], 60, d, "")
+                    self.assertIn("not written with this archive", str(e.exception))
+                else:
+                    with self.assertRaises(Stepped):          # its own pair continues
+                        g4.worker([(1, 1)], 60, d, "")
+            finally:
+                engine.step = real
 
     def test_049r2_2_a_failed_results_upload_keeps_the_checkpoints(self):
         import re

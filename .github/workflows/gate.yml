@@ -1738,6 +1738,7 @@ jobs:
           REPO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
           GH_TOKEN: ${{ github.token }}            # the records go to a release (Ben, 4 December 2026)
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           SHA: ${{ github.sha }}
         run: gates/report_job.sh "$REQ"
       - uses: actions/upload-artifact@v4

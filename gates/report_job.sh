@@ -35,7 +35,10 @@ python -m gates.$GATE report > report.md || RC=$?
 if [ -n "$DUPS" ]; then echo "**Result files found in more than one artifact (not a verdict):** $DUPS" >> report.md; RC=6; fi
 phase "report written"
 cp "$REQ" request.json
-TAG="gate-$LABEL-${RUN_ID:-local}"
+# one release per attempt of the run: a rerun publishes beside an earlier attempt's release and never touches the
+# assets an earlier report names (Codex's third recheck of review 049, finding 1)
+TAG="gate-$LABEL-${RUN_ID:-local}-${RUN_ATTEMPT:-1}"
+echo "$TAG" > release_tag.txt
 rm -rf pub rel && mkdir rel
 # every record compressed and tested whole before anything is published: a failed gzip once left a cut file
 # committed with the job green (Codex's second recheck of review 049, finding 1)
@@ -58,24 +61,38 @@ fi
 ( cd rel && for G in *; do [ -f "$G" ] && printf '%s\t%s\t%s\n' "$G" "$(stat -c %s "$G")" "$(sha256sum "$G" | cut -d' ' -f1)"; done ) \
   > records.tsv || { echo "not published: the manifest could not be written" | tee -a report.md; exit 8; }
 phase "records to publish: $(wc -l < records.tsv) files, $(( $(du -sb rel | cut -f1) / 1048576 )) MiB"
-# the release first, checked against the manifest, so git never names records that are not there
+# The release first, so git never names records that are not there. Each round downloads what the release holds
+# and checks every asset against the manifest by name, size and sha256 (Codex's third recheck of review 049,
+# finding 2: names and sizes alone passed a changed byte); an asset that does not match is deleted, and the
+# missing ones are uploaded. Nothing else can name this attempt's release yet, so deleting in it is safe.
 if [ "${REHEARSAL:-0}" != 1 ]; then
   R=${GITHUB_REPOSITORY:?}
   ok=0
-  for i in 1 2 3; do
-    if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
-      gh release upload "$TAG" rel/* --repo "$R" --clobber || continue
-    else
-      gh release create "$TAG" rel/* --repo "$R" --target "${SHA:?}" --title "Gate $LABEL, run ${RUN_ID:-}" \
-        --notes "The records of gate $LABEL, run ${RUN_ID:-}, commit ${SHA:-}, compressed. The report and records.tsv (sizes and sha256) are in results/$LABEL on the ${RESULTS_BRANCH:-gate-results} branch." || continue
-    fi
-    gh release view "$TAG" --repo "$R" --json assets --jq '.assets[] | "\(.name)\t\(.size)"' | sort > have.tsv \
-      && cut -f1,2 records.tsv | sort | cmp -s - have.tsv && { ok=1; break; }
+  for i in 1 2 3 4; do
+    gh release view "$TAG" --repo "$R" >/dev/null 2>&1 \
+      || gh release create "$TAG" --repo "$R" --target "${SHA:?}" --title "Gate $LABEL, run ${RUN_ID:-}" \
+           --notes "The records of gate $LABEL, run ${RUN_ID:-} (attempt ${RUN_ATTEMPT:-1}), commit ${SHA:-}, compressed. The report and records.tsv (sizes and sha256) are in results/$LABEL on the gate-results branch." \
+      || continue
+    rm -rf back && mkdir back
+    gh release download "$TAG" --repo "$R" --dir back >/dev/null 2>&1 || true      # none yet is not an error
+    ( cd back && for G in *; do [ -f "$G" ] && printf '%s\t%s\t%s\n' "$G" "$(stat -c %s "$G")" "$(sha256sum "$G" | cut -d' ' -f1)"; done ) | sort > have.tsv
+    if sort records.tsv | cmp -s - have.tsv; then ok=1; break; fi
+    [ $i = 4 ] && break
+    # assets that are not as listed go; listed ones not held whole are uploaded
+    for G in $(cut -f1 have.tsv); do
+      grep -qxF "$(grep -P "^\Q$G\E\t" have.tsv)" records.tsv && continue
+      ID=$(gh api "repos/$R/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$G\") | .id")
+      [ -n "$ID" ] && gh api -X DELETE "repos/$R/releases/assets/$ID" >/dev/null || true
+    done
+    UP=()
+    while IFS=$'\t' read -r G _ _; do grep -qxF "$(grep -P "^\Q$G\E\t" records.tsv)" have.tsv || UP+=("rel/$G"); done < records.tsv
+    [ ${#UP[@]} -gt 0 ] && { gh release upload "$TAG" "${UP[@]}" --repo "$R" || true; }
   done
+  rm -rf back
   if [ $ok != 1 ]; then
-    echo "not published: the release $TAG does not hold the records as listed after three attempts" | tee -a report.md; exit 9
+    echo "not published: the release $TAG does not hold the records as listed (name, size, sha256) after four checks" | tee -a report.md; exit 9
   fi
-  phase "release $TAG holds the $(wc -l < records.tsv) records"
+  phase "release $TAG holds the $(wc -l < records.tsv) records, each matching the manifest's sha256"
 fi
 # publish the report from a separate clean clone of the results branch (the main checkout has local changes)
 if [ "${REHEARSAL:-0}" != 1 ] && git ls-remote --exit-code --heads "$REPO" ${RESULTS_BRANCH:-gate-results} >/dev/null; then

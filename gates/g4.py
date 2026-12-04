@@ -737,6 +737,15 @@ def _same_arithmetic(stages, env, name):
                                f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
 def worker(jobs, budget, ckpt: Path, arm: str):
     from origins import engine, params, persist
     from origins.state import World
@@ -797,6 +806,12 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 raise RuntimeError(f"checkpoint {cp.name}: the archive (fingerprint {saved.get('arith')}, recipe "
                                    f"{saved.get('arith_recipe')}) does not match its sidecar's last stage "
                                    f"(fingerprint {pr['stage_envs'][-1].get('arith')}); not continued")
+            if m.get("archive_sha256") != _sha256(cp):
+                # the sidecar names the archive it was written with: matching tick, identity, arm and arithmetic do
+                # not show that two files were saved together, and two runs with different parameters can share
+                # them (Codex's fourth recheck of review 048)
+                raise RuntimeError(f"checkpoint {cp.name}: the sidecar was not written with this archive (sha256 "
+                                   f"{m.get('archive_sha256')}, archive {_sha256(cp)}); not continued")
             pr["arm"] = arm                                  # the job's arm labels the result
         else:
             w = World.new(ws, rs, _planet(ws))
@@ -836,7 +851,8 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 try:
                     persist.to_file(w, tmp, fast=True)
                     mtmp.write_text(json.dumps({"t": int(w.t), "seconds": spent + time.time() - start, "year": w.year,
-                                                "ws": ws, "rs": rs, "arm": arm or "", "probe": pr}))
+                                                "ws": ws, "rs": rs, "arm": arm or "", "probe": pr,
+                                                "archive_sha256": _sha256(tmp)}))   # the pair (048, fourth recheck)
                 except BaseException:
                     for x in (tmp, mtmp):
                         x.unlink(missing_ok=True)

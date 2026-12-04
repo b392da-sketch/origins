@@ -130,6 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           SHA: ${{ github.sha }}
           RESULTS_BRANCH: pubtrial-${{ github.run_id }}
         run: |
@@ -148,7 +149,7 @@ jobs:
           START=$(date +%s)
           RC=0; gates/report_job.sh /tmp/request.json 2>&1 | tee out/pubtrial.txt || RC=${PIPESTATUS[0]}
           echo "report job exit $RC (3 is expected: the trial stages fewer histories than the roster) in $(( $(date +%s) - START )) s" | tee -a out/pubtrial.txt
-          TAG=gate-pubtrial-$RUN_ID
+          TAG=$(cat release_tag.txt)
           # what git holds, and what the release gives back
           git fetch -q origin $RESULTS_BRANCH
           git show FETCH_HEAD:results/pubtrial/records.tsv > /tmp/manifest.tsv
@@ -168,9 +169,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete gate-pubtrial-${{ github.run_id }} --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+          gh release delete gate-pubtrial-${{ github.run_id }}-${{ github.run_attempt }} --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
           git push -q origin --delete pubtrial-${{ github.run_id }} || true
-          gh release view gate-pubtrial-${{ github.run_id }} --repo $GITHUB_REPOSITORY >/dev/null 2>&1 && echo "release still there" || echo "release deleted"
+          gh release view gate-pubtrial-${{ github.run_id }}-${{ github.run_attempt }} --repo $GITHUB_REPOSITORY >/dev/null 2>&1 && echo "release still there" || echo "release deleted"
           git ls-remote --exit-code --heads origin pubtrial-${{ github.run_id }} >/dev/null && echo "branch still there" || echo "branch deleted"
       - uses: actions/upload-artifact@v4
         if: always()
