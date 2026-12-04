@@ -214,3 +214,12 @@ To fetch the records for review: `gh release download gate-<label>-<run id> --re
 - **The tests:** an upload that changes a byte every time exits 9, with nothing in git. One that changes a byte only on the first upload is caught, replaced and then published. Both fail on `2608cbf`.
 
 **The full 100-history upload** has not been run on GitHub, as Codex notes. Profile mode -5 has now run again with this code on three records (run 47315009654). Its result is below.
+
+**Profile -5 with this code** ([run 47315009654](https://github.com/b392da-sketch/origins/actions/runs/47315009654), commit `9aba52e`).
+- **The release:** `gate-pubtrial-47315009654-1` held the three records. The job checked each one by sha256 against the manifest before writing git.
+- **The branch:** it held exactly `RUN.txt`, `records.tsv`, `report.md` and `request.json`, and `RUN.txt` named the release.
+- **The independent download:** three assets, each with a sha256 matching the manifest, and each decompressed and parsed.
+- **Cleanup:** the release, its tag and the branch were deleted.
+- **Time:** the job took 52 s.
+
+The full suite passes (417 tests).
