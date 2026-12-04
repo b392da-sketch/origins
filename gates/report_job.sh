@@ -58,8 +58,9 @@ if find rel -size +1900M | grep -q .; then
   exit 4
 fi
 # the manifest: what the release must hold, and what a reader checks a download against
-( cd rel && for G in *; do [ -f "$G" ] && printf '%s\t%s\t%s\n' "$G" "$(stat -c %s "$G")" "$(sha256sum "$G" | cut -d' ' -f1)"; done ) \
-  > records.tsv || { echo "not published: the manifest could not be written" | tee -a report.md; exit 8; }
+# written by one program that fails on any unreadable file, never a blank digest (fourth recheck of 049)
+python3 -m gates.companions manifest rel > records.tsv && [ "$(wc -l < records.tsv)" = "$(ls rel | wc -l)" ] \
+  || { echo "not published: the manifest could not be written" | tee -a report.md; exit 8; }
 phase "records to publish: $(wc -l < records.tsv) files, $(( $(du -sb rel | cut -f1) / 1048576 )) MiB"
 # The release first, so git never names records that are not there. Each round downloads what the release holds
 # and checks every asset against the manifest by name, size and sha256 (Codex's third recheck of review 049,
@@ -75,8 +76,8 @@ if [ "${REHEARSAL:-0}" != 1 ]; then
       || continue
     rm -rf back && mkdir back
     gh release download "$TAG" --repo "$R" --dir back >/dev/null 2>&1 || true      # none yet is not an error
-    ( cd back && for G in *; do [ -f "$G" ] && printf '%s\t%s\t%s\n' "$G" "$(stat -c %s "$G")" "$(sha256sum "$G" | cut -d' ' -f1)"; done ) | sort > have.tsv
-    if sort records.tsv | cmp -s - have.tsv; then ok=1; break; fi
+    python3 -m gates.companions manifest back > have.tsv || : > have.tsv     # unreadable: nothing counts as held
+    if [ -s have.tsv ] && cmp -s records.tsv have.tsv; then ok=1; break; fi
     [ $i = 4 ] && break
     # assets that are not as listed go; listed ones not held whole are uploaded
     for G in $(cut -f1 have.tsv); do

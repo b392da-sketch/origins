@@ -737,6 +737,15 @@ def _same_arithmetic(stages, env, name):
                                f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
 
 
+def _params_digest():
+    """A digest of every model parameter as the run sees it, after the request's overrides (ORIGINS_PARAMS): a
+    stage records it, and a checkpoint continues only under the same parameters (Codex's fifth recheck of 048)."""
+    import hashlib
+    from origins import params as P
+    vals = {k: repr(getattr(P, k)) for k in sorted(dir(P)) if k.isupper()}
+    return hashlib.sha256(json.dumps(vals, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _sha256(path):
     import hashlib
     h = hashlib.sha256()
@@ -812,6 +821,12 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 # them (Codex's fourth recheck of review 048)
                 raise RuntimeError(f"checkpoint {cp.name}: the sidecar was not written with this archive (sha256 "
                                    f"{m.get('archive_sha256')}, archive {_sha256(cp)}); not continued")
+            if pr["stage_envs"][-1].get("params") != _params_digest():
+                # the observations and the world were made under the parameters the stage recorded; a resume under
+                # other overrides would join two models in one history (Codex's fifth recheck of review 048)
+                raise RuntimeError(f"checkpoint {cp.name}: its stages ran under model parameters "
+                                   f"{pr['stage_envs'][-1].get('params')}, this job under {_params_digest()} (the "
+                                   f"request's params differ, or the code's defaults); not continued")
             pr["arm"] = arm                                  # the job's arm labels the result
         else:
             w = World.new(ws, rs, _planet(ws))
@@ -819,7 +834,7 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             spent, pr = 0.0, g2.new_probe()
             pr["arm"] = arm
         from gates.g0 import _env
-        env = {**_env(), "from_year": int(w.year)}
+        env = {**_env(), "from_year": int(w.year), "params": _params_digest()}
         _same_arithmetic(pr.get("stage_envs", []), env, f"w{ws} s{rs}{tag}")
         pr.setdefault("stage_envs", []).append(env)       # each stage's machine (review 040)
         _PR["pr"] = pr

@@ -32,6 +32,25 @@ def whole(p: Path, want: dict) -> bool:
     return p.is_file() and p.stat().st_size == want["bytes"] and digest(p) == want["sha256"]
 
 
+def manifest(d: Path) -> int:
+    """Print one row per file in d, sorted: name, bytes, sha256. Any file that cannot be read whole stops it with
+    exit 1 and no rows, so a failed hash is never a blank field that matches another blank (Codex's fourth recheck of
+    review 049: two failed sha256sum runs compared equal)."""
+    try:
+        rows = []
+        for f in sorted(d.iterdir()):
+            if f.is_file():
+                h = digest(f)
+                if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+                    raise ValueError(f"{f.name}: no digest")
+                rows.append(f"{f.name}\t{f.stat().st_size}\t{h}")
+    except (OSError, ValueError) as e:
+        print(f"manifest of {d}: {e}", file=sys.stderr)
+        return 1
+    sys.stdout.write("".join(r + "\n" for r in rows))
+    return 0
+
+
 def stage(src: Path, out: Path, ev: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     ev.mkdir(parents=True, exist_ok=True)
@@ -71,6 +90,8 @@ def stage(src: Path, out: Path, ev: Path) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "manifest":
+        sys.exit(manifest(Path(sys.argv[2])))
     if sys.argv[1] != "stage":
         sys.exit(f"unknown command {sys.argv[1]}")
     sys.exit(stage(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])))

@@ -755,7 +755,7 @@ class Review047(unittest.TestCase):
         w.label = ""
         (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
         pr = g2.new_probe()                              # its stages as current code records them
-        pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year)}]
+        pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year), "params": g4._params_digest()}]
         side = {"t": int(w.t), "seconds": 0.0, "probe": pr, "archive_sha256": g4._sha256(d / "w1_s1.zip")}
         (d / "w1_s1.json").write_text(json.dumps(side))
         before = ((d / "w1_s1.zip").read_bytes(), (d / "w1_s1.json").read_text())
@@ -1465,7 +1465,7 @@ else:
         first = t is None
         t = Path(tempfile.mkdtemp()) if first else t
         (t / "gates").mkdir(exist_ok=True)
-        for f in ("report_job.sh", "push_results.sh", "__init__.py"):
+        for f in ("report_job.sh", "push_results.sh", "__init__.py", "companions.py"):
             shutil.copy(root / "gates" / f, t / "gates" / f)
         (t / "gates" / "fakegate.py").write_text("print('# report')\n")
         (t / "artifacts" / "run-w1s1").mkdir(parents=True, exist_ok=True)
@@ -1480,6 +1480,9 @@ else:
             (bin_ / "gzip").write_text(f'#!/bin/bash\nif [ "$1" = -t ]; then exec {real} "$@"; fi\n'
                                        f'{real} "$@" | head -c 10; exit 1\n')
             (bin_ / "gzip").chmod(0o755)
+        if wrap == "sha256sum":  # fails without a digest, as Codex's wrapper in the fourth recheck of 049
+            (bin_ / "sha256sum").write_text("#!/bin/bash\necho 'sha256sum: read error' >&2; exit 1\n")
+            (bin_ / "sha256sum").chmod(0o755)
         (bin_ / "gh").write_text(cls.GH)
         (bin_ / "gh").chmod(0o755)
         bare = t / "remote.git"
@@ -1572,7 +1575,7 @@ else:
             (d / "other.zip").write_bytes(persist.to_bytes(other))
             pr = g2.new_probe()
             pr["arm"] = ""
-            pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year)}]
+            pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year), "params": g4._params_digest()}]
             sha = g4._sha256(d / ("other.zip" if case == "another run" else "w1_s1.zip"))
             (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr, "arm": "",
                                                       "archive_sha256": sha}))
@@ -1594,6 +1597,62 @@ else:
                         g4.worker([(1, 1)], 60, d, "")
             finally:
                 engine.step = real
+
+    def test_049r4_failed_hashes_are_not_a_match(self):
+        import subprocess
+        # Codex's case: sha256sum fails on both sides and the release changes a byte: not published
+        p, t = self._report("sha256sum", publish=True, mode="flip")
+        self.assertEqual(p.returncode, 9, p.stdout + p.stderr)
+        r = subprocess.run(["git", "-C", str(t / "remote.git"), "rev-parse", "--verify", "-q", "gate-results"],
+                           capture_output=True)
+        self.assertNotEqual(r.returncode, 0)
+        # and the manifest itself: a file that cannot be hashed stops it with no rows, never a blank digest
+        import io
+        import tempfile
+        from contextlib import redirect_stdout, redirect_stderr
+        from gates import companions as C
+        d = Path(tempfile.mkdtemp())
+        (d / "a.gz").write_bytes(b"x")
+        real = C.digest
+
+        def broken(_):
+            raise OSError(5, "Input/output error")
+        C.digest = broken
+        out = io.StringIO()
+        try:
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                self.assertEqual(C.manifest(d), 1)
+        finally:
+            C.digest = real
+        self.assertEqual(out.getvalue(), "")
+
+    def test_048r5_a_checkpoint_continues_only_under_its_parameters(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from origins import params as P
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        w.label = ""
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        pr = g2.new_probe()
+        pr["arm"] = ""
+        pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year), "params": g4._params_digest()}]
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr, "arm": "",
+                                                  "archive_sha256": g4._sha256(d / "w1_s1.zip")}))
+        real, old = engine.step, P.SILER_A2
+
+        def stop(*_):
+            raise AssertionError("continued under other parameters")
+        engine.step = stop
+        P.SILER_A2 = 0.5                                  # Codex's override, as ORIGINS_PARAMS would set it
+        try:
+            with self.assertRaises(RuntimeError) as e:
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step, P.SILER_A2 = real, old
+        self.assertIn("model parameters", str(e.exception))
 
     def test_049r2_2_a_failed_results_upload_keeps_the_checkpoints(self):
         import re
