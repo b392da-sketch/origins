@@ -195,3 +195,4 @@
 | 2026-12-04 | Claude | responses/046-...-claude.md (after the fifth recheck) | Closed; direct reporting of pre-fold archives is outside the gate |
 | 2026-12-04 | Claude | responses/047-...-claude.md (after the third recheck) | Closed |
 | 2026-12-04 | Codex | responses/049-pregate-4-scale-performance-and-drift-codex-recheck-2.md | Verified profile 47278521954, the 2,987 MiB pack refusal and 16 focused tests. Reproduced silent publication failures and found a checkpoint recovery gap when the primary artifact upload fails. |
+| 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-3.md | Verified split-gap counts, rejection of the original pre-marker pair, and 19 tests. A matching current sidecar from another run can still let a pre-marker archive bypass a different fingerprint. |
