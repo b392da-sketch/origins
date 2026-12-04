@@ -754,7 +754,9 @@ class Review047(unittest.TestCase):
         w = World.new(1, 1, g0._planet(1))
         w.label = ""
         (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
-        side = {"t": int(w.t), "seconds": 0.0, "probe": g2.new_probe()}
+        pr = g2.new_probe()                              # its stages as current code records them
+        pr["stage_envs"] = [{**g0._env(), "from_year": int(w.year)}]
+        side = {"t": int(w.t), "seconds": 0.0, "probe": pr}
         (d / "w1_s1.json").write_text(json.dumps(side))
         before = ((d / "w1_s1.zip").read_bytes(), (d / "w1_s1.json").read_text())
         real = Path.write_text
