@@ -7,7 +7,7 @@
 # GitHub allows (2 GB) is refused before it is tried.
 # Publication (Ben, 4 December 2026): the records, compressed, are the assets of a GitHub release for the run
 # (tag gate-<label>-<run id>); the report, the request and a manifest of the records (name, bytes, sha256) go to
-# the gate-results branch in git, which stays small. The release is checked whole before git names it.
+# the gate-results branch (RESULTS_BRANCH) in git, which stays small. The release is checked whole before git names it.
 REQ=$1
 RC=0
 # the report's mapped tables and rows waiting on disk go to whichever disk has more room (as run_job.sh)
@@ -67,7 +67,7 @@ if [ "${REHEARSAL:-0}" != 1 ]; then
       gh release upload "$TAG" rel/* --repo "$R" --clobber || continue
     else
       gh release create "$TAG" rel/* --repo "$R" --target "${SHA:?}" --title "Gate $LABEL, run ${RUN_ID:-}" \
-        --notes "The records of gate $LABEL, run ${RUN_ID:-}, commit ${SHA:-}, compressed. The report and records.tsv (sizes and sha256) are in results/$LABEL on the gate-results branch." || continue
+        --notes "The records of gate $LABEL, run ${RUN_ID:-}, commit ${SHA:-}, compressed. The report and records.tsv (sizes and sha256) are in results/$LABEL on the ${RESULTS_BRANCH:-gate-results} branch." || continue
     fi
     gh release view "$TAG" --repo "$R" --json assets --jq '.assets[] | "\(.name)\t\(.size)"' | sort > have.tsv \
       && cut -f1,2 records.tsv | sort | cmp -s - have.tsv && { ok=1; break; }
@@ -78,10 +78,10 @@ if [ "${REHEARSAL:-0}" != 1 ]; then
   phase "release $TAG holds the $(wc -l < records.tsv) records"
 fi
 # publish the report from a separate clean clone of the results branch (the main checkout has local changes)
-if [ "${REHEARSAL:-0}" != 1 ] && git ls-remote --exit-code --heads "$REPO" gate-results >/dev/null; then
-  git clone -q --depth 1 --branch gate-results "$REPO" pub
+if [ "${REHEARSAL:-0}" != 1 ] && git ls-remote --exit-code --heads "$REPO" ${RESULTS_BRANCH:-gate-results} >/dev/null; then
+  git clone -q --depth 1 --branch ${RESULTS_BRANCH:-gate-results} "$REPO" pub
 else
-  mkdir pub && git -C pub init -q && git -C pub checkout -q -b gate-results
+  mkdir pub && git -C pub init -q && git -C pub checkout -q -b ${RESULTS_BRANCH:-gate-results}
   [ -n "$REPO" ] && git -C pub remote add origin "$REPO"
 fi
 rm -rf pub/results/$LABEL && mkdir -p pub/results/$LABEL

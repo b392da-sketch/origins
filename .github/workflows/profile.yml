@@ -19,20 +19,20 @@ on:
         description: "Planet number"
         required: true
       years:
-        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare; -3: the report trial alone, on the record artifact of run_id, named in artifact; -4: a rehearsal of the gate's report job on that record, copied as the roster's distinct histories, without pushing)"
+        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare; -3: the report trial alone, on the record artifact of run_id, named in artifact; -4: a rehearsal of the gate's report job on that record, copied as the roster's distinct histories, without pushing; -5: the same job publishing for real, to a throwaway release and branch named pubtrial-<run>, checked by download and then deleted)"
         default: "2"
       copies:
-        description: "With -1, -3, -4: copies of the record for the report trial or rehearsal"
+        description: "With -1, -3, -4, -5: copies of the record for the report trial or rehearsal"
         default: "20"
       deepen:
-        description: "With -4: earlier copies of the kept polity rows added to each record (a log reaching further back)"
+        description: "With -4, -5: earlier copies of the kept polity rows added to each record (a log reaching further back)"
         default: "0"
       old_ref:
         description: "With -2: the commit whose record builder is compared"
         default: ""
 
 permissions:
-  contents: read
+  contents: write               # -5 publishes a throwaway release and branch, and deletes them
   actions: read
 
 env:
@@ -56,7 +56,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-gate.txt
       - uses: actions/download-artifact@v4
-        if: inputs.years != '-3' && inputs.years != '-4'
+        if: inputs.years != '-3' && inputs.years != '-4' && inputs.years != '-5'
         with:
           name: ${{ inputs.artifact }}
           path: /tmp/ckpt
@@ -71,14 +71,14 @@ jobs:
           python -m gates.record_compare build $PWD /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/new
           python -m gates.record_compare compare out/old out/new /tmp/old | tee out/compare.txt
       - uses: actions/download-artifact@v4          # a record built by an earlier -1 run
-        if: inputs.years == '-3' || inputs.years == '-4'
+        if: inputs.years == '-3' || inputs.years == '-4' || inputs.years == '-5'
         with:
           name: ${{ inputs.artifact }}
           path: out/records
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - name: profile
-        if: inputs.years != '-2' && inputs.years != '-3' && inputs.years != '-4'
+        if: inputs.years != '-2' && inputs.years != '-3' && inputs.years != '-4' && inputs.years != '-5'
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
@@ -124,6 +124,54 @@ jobs:
           echo "report job in $(( $(date +%s) - START )) s" | tee -a out/rehearsal.txt
           cp report.md out/rehearsal_report.md || true
           du -sh rel | tee -a out/rehearsal.txt
+      - name: publication trial
+        if: inputs.years == '-5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RESULTS_BRANCH: pubtrial-${{ github.run_id }}
+        run: |
+          # the gate's report job publishing for real (Ben, 4 December 2026: the release route proven before the
+          # gate), to a release and a branch of its own, checked by downloading, then deleted
+          R=$(ls out/records/run_w${{ inputs.planet }}_s*.json)
+          mv "$R" /tmp/record.json && rm -rf out/records
+          python -m gates.report_trial stage /tmp/record.json ${{ inputs.copies }} artifacts ${{ inputs.deepen }}
+          rm /tmp/record.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("gates/requests/g4a.json"))
+          r["label"] = "pubtrial"
+          json.dump(r, open("/tmp/request.json", "w"))
+          PY
+          START=$(date +%s)
+          RC=0; gates/report_job.sh /tmp/request.json 2>&1 | tee out/pubtrial.txt || RC=${PIPESTATUS[0]}
+          echo "report job exit $RC (3 is expected: the trial stages fewer histories than the roster) in $(( $(date +%s) - START )) s" | tee -a out/pubtrial.txt
+          TAG=gate-pubtrial-$RUN_ID
+          # what git holds, and what the release gives back
+          git fetch -q origin $RESULTS_BRANCH
+          git show FETCH_HEAD:results/pubtrial/records.tsv > /tmp/manifest.tsv
+          git ls-tree -r --name-only FETCH_HEAD | tee -a out/pubtrial.txt
+          git show FETCH_HEAD:results/pubtrial/RUN.txt | tee -a out/pubtrial.txt
+          mkdir /tmp/dl && gh release download $TAG --repo $GITHUB_REPOSITORY --dir /tmp/dl
+          ( cd /tmp/dl && sha256sum * ) | awk '{print $2"\t"$1}' | sort > /tmp/got.tsv
+          awk -F'\t' '{print $1"\t"$3}' /tmp/manifest.tsv | sort > /tmp/want.tsv
+          echo "release assets: $(ls /tmp/dl | wc -l), $(du -sh /tmp/dl | cut -f1); manifest rows: $(wc -l < /tmp/manifest.tsv)" | tee -a out/pubtrial.txt
+          OK=0; cmp -s /tmp/want.tsv /tmp/got.tsv && OK=1
+          for G in /tmp/dl/*.gz; do gzip -t "$G" || OK=0; done
+          python3 -c "import gzip,json,sys,glob; [json.loads(gzip.open(f).read()) for f in glob.glob('/tmp/dl/*.gz')]" || OK=0
+          echo "downloaded records match the manifest, decompress and parse: $OK" | tee -a out/pubtrial.txt
+          [ $OK = 1 ]
+      - name: delete the trial's release and branch
+        if: always() && inputs.years == '-5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete gate-pubtrial-${{ github.run_id }} --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+          git push -q origin --delete pubtrial-${{ github.run_id }} || true
+          gh release view gate-pubtrial-${{ github.run_id }} --repo $GITHUB_REPOSITORY >/dev/null 2>&1 && echo "release still there" || echo "release deleted"
+          git ls-remote --exit-code --heads origin pubtrial-${{ github.run_id }} >/dev/null && echo "branch still there" || echo "branch deleted"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
