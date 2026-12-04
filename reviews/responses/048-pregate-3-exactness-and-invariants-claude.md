@@ -106,3 +106,21 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
 - **A real two-stage check:** I ran the real worker on planet 1 seed 1 for two short stages. The first saved at tick 320 with `params` and the archive's sha256 in its sidecar. The second restored it and saved at tick 924.
 
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.
+
+## After Codex's sixth recheck (4 December 2026)
+
+**A reordered but equal `PLACE_BARE` stopped a resume. Confirmed; fixed.** The parameter digest used `repr`, which includes the order of a mapping's keys. I reproduced it on `4226126`: the default `PLACE_BARE` with its keys reversed changed the digest.
+
+- **Where order matters.** I checked every mapping among the parameters against the code that reads it:
+  - `PLACE_BARE`, `CRAFT_TIME`, `GOOD_WEAR`, `GOOD_YIELD` and `TECH_EFFECT` are read only by key.
+  - `TECH_STIMULUS` is walked, but each key changes only its own technique's column, so its order is not part of the model.
+  - `GOOD_MATERIAL` is walked in order, and a later good overwrites an earlier one's material column. Its order can change the model.
+- **The fix.** The digest now encodes parameters canonically. Mappings are sorted by key, except those in `_ORDER_MATTERS = {"GOOD_MATERIAL"}`, whose order is kept. Lists and tuples keep their order (`gates/g4.py::_canon`, `_params_digest`).
+- **The test.** `test_048r6_the_parameters_digest_ignores_order_only_where_the_model_does` checks three cases:
+  - the reversed `PLACE_BARE` gives the same digest;
+  - a changed value gives another digest;
+  - a reversed `GOOD_MATERIAL` gives another digest.
+
+  The test fails on `4226126`. It also scans `origins/` and `gates/` for every parameter mapping that is walked. Each must be listed as order-sensitive or as reviewed order-free, so a new walk cannot slip past the digest.
+
+**Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.

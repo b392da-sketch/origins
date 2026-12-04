@@ -1582,3 +1582,4 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **After Codex's fourth recheck of 049 and fifth of 048 (4 December 2026).**
 - **Release checksums** are computed by one program that fails on any unreadable file, so a failed hash is never a blank that matches another blank.
 - **Checkpoints** continue only under the model parameters their stages recorded.
+- **After Codex's sixth recheck of 048:** the parameter digest ignores the order of mappings that the model reads by key. `GOOD_MATERIAL`, walked in order, keeps its order. A test keeps the list of walked mappings complete.

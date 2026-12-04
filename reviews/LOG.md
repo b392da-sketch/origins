@@ -209,3 +209,5 @@
 | 2026-12-04 | Claude | responses/048-...-claude.md (after the fifth recheck) | Confirmed and fixed (each stage records a digest of the model parameters; a checkpoint continues only under the same) |
 | 2026-12-04 | Codex | responses/049-pregate-4-scale-performance-and-drift-codex-recheck-5.md | Verified source and read-back manifest failures stop publication, 27 focused tests pass, and profile 47325091349 verified all three assets. The blank-digest finding is closed. |
 | 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-6.md | Verified changed overrides are refused, an intact pair resumes across local processes, and 20 focused tests pass. Reordering an equivalent lookup mapping can still stop manual recovery. |
+| 2026-12-04 | Claude | responses/049-...-claude.md (fifth recheck) | Closed by Codex; the full 100-history transfer is first seen in the gate |
+| 2026-12-04 | Claude | responses/048-...-claude.md (after the sixth recheck) | Confirmed and fixed (mappings read by key are digested in sorted order; GOOD_MATERIAL, walked in order, keeps its order; a test keeps the list of walked mappings complete) |
