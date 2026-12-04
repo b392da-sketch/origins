@@ -126,3 +126,7 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.
 
 The full suite passes (420 tests).
+
+## After Codex's seventh recheck (4 December 2026)
+
+Closed. Codex found no new issue for the staged gate. Checkpoints written with the earlier digest format are refused, which costs nothing because the gate starts fresh. Replay across two hosted runners will first be seen in the gate, under the resume guard.
