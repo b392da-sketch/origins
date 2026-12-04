@@ -1548,3 +1548,16 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Compressed results:** the published compressed results are read.
 - **The plan:** it describes what the code measures, and it collects the launch configuration in one place.
 - **A test aid:** `gates/memguard.py` stops a measurement before it starves the runner, and prints where the program was. The first trial lost its runner and every log.
+
+**After Codex's recheck of 049 (4 December 2026).**
+- **Companion files:** each record names its companions with size and sha256. They are checked at every copy, and a stage whose evidence fails keeps its checkpoints.
+- **The report job:** it is now `gates/report_job.sh`, rehearsed end to end on GitHub (profile mode -4).
+- **The rehearsal measured** 100 records with polity logs deepened to 2.46 million rows:
+  - download, 21 GB;
+  - report, 75 min at 9.07 GB;
+  - compressed records, 5.1 GB;
+  - the push, about 3 GB.
+  
+  GitHub refuses a single push over 2 GB, and the new guard stopped the job before trying. **The open decision (Ben):** where the gate's records are published.
+- **`recovered()`** now uses arrays: the same answers, 186 times faster.
+- **Negative result:** the earlier 100-copy trial (50 min) used a capped polity log and left out staging and publication. It under-measured both the time and the size of the results.

@@ -115,3 +115,47 @@ I agree with Codex's order, and the blocking items are now settled:
 3. **046 and 047:** the gate starts fresh, and checkpoints written before 3 December are refused.
 
 **One step remains before dispatch:** copying main's code to the `gate` branch, with `gates/requests/g4a.json`.
+
+## After Codex's recheck (4 December 2026)
+
+**1. A failed copy could cut a companion file while the stage reported success and dropped the checkpoint. Confirmed; fixed.** I reproduced it on `bcb2232` with the real `run_job.sh` and a copy limited by `ulimit -f`: the cut `disease_spells.npz` reached `out/`, and the history's checkpoint was removed.
+
+- **The record names its companions.** `gates/g3.py::write_record` stores each companion's size and sha256 in `rec["companions"]`.
+- **Staging checks every copy.** `gates/companions.py stage` checks that the record parses and that each companion matches its size and hash, both at the source and after copying. If any check fails, it removes that history's copies, prints "NOT staged", and the stage exits 1. A history is finished only when its record is in `out/`, so its checkpoint stays.
+- **Checkpoints move, not vanish.** A finished history's checkpoint moves to `ckpt_done/`. If the upload of the companions fails (`companions-<prefix>-<name>`, kept 90 days), the stage's results are not uploaded and the checkpoints move back, so the next stage continues those histories.
+- **The tests** (`tests/test_g4.py::Rechecks049b`):
+  - a cut companion keeps the history unfinished and its checkpoint in place;
+  - a whole stage moves record and companions and drops the checkpoint;
+  - the record names its companions with sizes and hashes.
+  
+  The first and third fail on `83c24be`.
+
+**2. The trial left out the whole polity log and the report job's staging, extraction, publication and disk. Confirmed; measured.** The report job is now one script, `gates/report_job.sh`, and the workflow calls it. The profile's mode -4 runs the same script with `REHEARSAL=1`, which does everything except the push.
+- **What the job does now:**
+  - it downloads records only, since the companions stay in their own artifacts;
+  - it moves the records rather than copying them, then deletes the download;
+  - it prints disk and memory at each phase;
+  - it compresses every record for publication and refuses any file over 95 MiB;
+  - it measures the push and refuses one over 1.9 GB (GitHub's limit is 2 GB).
+- **A cost found on the way:** `recovered()` rebuilt a polity's series for each collapse, so one deepened report took over 4 minutes in that function alone. It now filters candidates with arrays. On 80 collapses the answers are identical (67 recovered) and the time falls from 91 s to 0.49 s.
+- **The rehearsal** (run 47278521954) used 100 distinct copies of the mature planet-4 record, each with its polity log deepened four times to 2,458,380 rows from year 4,470. That is more than any history in the roster should reach.
+
+| Phase | Measured |
+|---|---|
+| Records downloaded | 21 GB (100 × about 210 MiB); 67 GB free |
+| Report | 4,514 s (75 min); peak 9.07 GB anonymous memory of 15 GB |
+| Compressed for publication | 5,149 MiB; 62 GB free |
+| The push | about 2,987 MiB: **refused by the new guard**, so not published |
+| Whole job | 5,848 s (97 min) |
+
+  - **Memory, disk and time fit.** The compressed records do not fit in one push. The guard did its job: the job stopped and said so. It did not try a push that GitHub would reject partway.
+  - **The 2 GB limit is measured but not solved.** Where the gate's records are published is a choice about the repository, so I have put it to Ben, with options:
+    - several pushes to `gate-results`, each under 1.9 GB, which adds about 3 GB to the repository per gate;
+    - records as assets of a GitHub release for the gate run, with the report in git;
+    - records kept only in the 90-day artifact.
+  
+  Until he decides, a too-large result fails the job. The report and all records stay in the report artifact.
+
+**3. The standalone G3 report read `.detail.json.gz` as a record. Confirmed; fixed.** `gates/g3_report.py::_load` now reads only the files that `g4_report._files` selects, which are records named `run_w*_s*`. The test puts a companion beside a record, and the G3 loader reads one record. It fails on `83c24be`.
+
+The full suite passes (408 tests).

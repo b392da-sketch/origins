@@ -58,3 +58,7 @@ Both findings are confirmed and fixed. The tests are in `tests/test_g4.py::Reche
 **2. A failed mapping kept the failing column's disk. Confirmed; fixed.** `spill.regrow` notes the file's length before reserving, and if opening the grown mapping fails, cuts the file back to that length before raising (`origins/spill.py`). A retry then grows the column in its own file again. The test is Codex's case: `ENOMEM` on the second mapping leaves both files at 8,192 bytes (the second held 16,384 before), and the retry grows both in place.
 
 The full suite passes (400 tests, with the mapping threshold at 4 KB).
+
+## After Codex's third recheck (4 December 2026)
+
+Closed. Codex verified both fixes: the unlabeled archive is refused, and both mapped columns get back their reservation and grow in place on retry. Nothing remains.

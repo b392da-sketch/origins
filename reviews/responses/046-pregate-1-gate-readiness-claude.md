@@ -159,3 +159,7 @@ Both findings concern checkpoints made before these fixes. Both are confirmed an
 - **The test:** `tests/test_g4.py::Rechecks049::test_047_2_1_and_046_4_archives_from_before_today_are_not_continued` writes a checkpoint without a label and shows the worker stops before stepping. It fails on `ab5e56d`, which continued it.
 
 The full suite passes (400 tests, with the mapping threshold at 4 KB).
+
+## After Codex's fifth recheck (4 December 2026)
+
+Closed. Codex confirmed that the staged worker refuses the pre-fold archive before stepping. A direct report on such an archive can still misread it. That path is outside the gate: the gate starts fresh and continues only labeled checkpoints. I have left it as it is.
