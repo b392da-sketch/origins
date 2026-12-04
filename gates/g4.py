@@ -591,12 +591,18 @@ def extras(w, pr, rec, rng, step=None):
         raise IndexError(j)
     chains = {}
     good = w.__dict__.setdefault("_gate_good", set())
+    gaps = w.__dict__.setdefault("_gate_gaps", set())
     for k in sorted(set(CHAIN_KINDS.values())):
         total = len(by_kind.get(k, [])) + sum(n for _, n in rows_of[k])
         pos = range(total) if total <= SAMPLE_CHAINS else sorted(rng.choice(total, SAMPLE_CHAINS, replace=False))
         smp = [ref_at(k, int(j)) for j in pos]
-        chains[k] = [total, len(smp), int(sum(explain.resolvable(w, r, good=good) for r in smp))]
-    rec["chains_fields"] = ["events or compact-log rows of this kind", "sampled", "resolved"]
+        ok = [explain.resolvable(w, r, good=good, gaps=gaps) for r in smp]
+        # resolved chains that pass through a step whose cause is known not to be recorded (a group's split: Codex's
+        # second recheck of review 048, finding 1), counted apart so the report can show them
+        gap = sum(1 for r, o in zip(smp, ok) if o and explain.has_gap(r, gaps))
+        chains[k] = [total, len(smp), int(sum(ok)), int(gap)]
+    rec["chains_fields"] = ["events or compact-log rows of this kind", "sampled", "resolved",
+                            "resolved through a step whose cause is not recorded (a group's split)"]
     rec["chains"] = chains
     rec["arm"] = pr.get("arm", "")
     rec["arm_params"] = ARMS.get(rec["arm"], {})
@@ -775,6 +781,14 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                 raise RuntimeError(f"checkpoint {cp.name}: written before 3 December 2026 (no arm recorded); the "
                                    f"gate continues only checkpoints written by its own code: start the history fresh")
             spent, pr = m["seconds"], m["probe"]
+            if not pr.get("stage_envs") or any("arith_recipe" not in st for st in pr["stage_envs"]):
+                # written before the fingerprint's recipe was recorded (4 December 2026): a labeled checkpoint from
+                # then reads as recipe 1 and would skip the fingerprint comparison although its fingerprint is
+                # recipe 2's (Codex's second recheck of review 048, finding 2). The gate starts fresh, so such
+                # checkpoints are not continued
+                raise RuntimeError(f"checkpoint {cp.name}: its stages do not record the arithmetic fingerprint's "
+                                   f"recipe (written before 4 December 2026); the gate continues only checkpoints "
+                                   f"written by its own code: start the history fresh")
             pr["arm"] = arm                                  # the job's arm labels the result
         else:
             w = World.new(ws, rs, _planet(ws))
@@ -847,7 +861,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     if a.what == "report":
         from gates.g4_report import report, INCOMPLETE
+        if os.environ.get("ORIGINS_MEMGUARD"):       # memory and place every minute, on stderr (gates/report_job.sh)
+            from gates import memguard
+            memguard.start("report", every=60, stream=sys.stderr)
+        t0 = time.time()
         print(report(OUT))
+        if os.environ.get("ORIGINS_MEMGUARD"):
+            print(f"report in {time.time() - t0:.0f} s; peak {memguard.peak():.2f} GB anon", file=sys.stderr)
         if INCOMPLETE["flag"]:
             sys.exit(3)                 # published, but the workflow marks the run failed (Codex review 037)
         return

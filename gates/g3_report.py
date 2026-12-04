@@ -13,9 +13,12 @@ import numpy as np
 from gates.g1_report import _spearman
 
 
-def _load(out: Path, pattern: str):
-    from gates.g4_report import _read                      # plain or published compressed (Codex review 049, 4)
-    return [_read(f) for f in sorted(list(out.glob(pattern)) + list(out.glob(pattern + ".gz")))]
+def _load(out: Path):
+    """The records, plain or published compressed (Codex review 049, 4), and only the records: not the files beside
+    them (run_….detail.json.gz, run_….<array>.npz), which the glob run_w*_s*.json.gz also matched (Codex's recheck
+    of review 049, finding 3)."""
+    from gates.g4_report import _files, _read
+    return [_read(f) for f in _files(out)]
 
 
 def _series(log):
@@ -68,22 +71,48 @@ def collapses(rec, min_settlements=10, held_years=50, window=100, drop=0.5):
     return out
 
 
+_COLS = {}
+
+
+def _cols(log):
+    """The polity log's years, people and seat cells as arrays, for the last log asked about (recovered() is asked
+    once per collapse, and rebuilt the series of every polity each time: with a log of millions of rows, hours for
+    the whole roster; Codex's recheck of review 049, finding 2)."""
+    if _COLS.get("log") is not log:
+        _COLS.clear()
+        if hasattr(log, "arrays"):                       # a PolityLog table (gates/g4_report.py _table)
+            from origins.sim.polity import PolityLog as PL
+            ii = log.arrays()[0]
+            col = PL.INTS.index
+            y, ppl, c = ii[:, col(0)], ii[:, col(3)], ii[:, col(9)]
+        else:
+            y = np.array([r[0] for r in log], dtype=np.float64)
+            ppl = np.array([r[3] for r in log], dtype=np.float64)
+            c = np.array([r[9] if len(r) > 9 else -1 for r in log], dtype=np.int64)
+        _COLS.update(log=log, y=y, ppl=ppl, c=c)
+    return _COLS["y"], _COLS["ppl"], _COLS["c"]
+
+
 def recovered(rec, col, xyz, spacing, within_years=1000, within_cells=4, share=0.5):
-    """After a collapse, a polity of comparable size (share of the peak) with its seat nearby within the time."""
+    """After a collapse, a polity of comparable size (share of the peak) with its seat nearby within the time. The
+    rows that meet the time, size and seat conditions are found with arrays, and only they are measured, each as it
+    was (the same angle, row by row), so the answer is that of the loop over every polity's rows."""
     y0, peak, cell = col
-    for pid, rows in _series(rec["polity_log"]).items():
-        for y, n, ppl, tier, c in rows:
-            if y0 + 100 < y <= y0 + within_years and ppl >= share * peak and c >= 0 and cell >= 0:
-                ang = float(np.arccos(np.clip(xyz[c] @ xyz[cell], -1, 1)))
-                if ang / spacing <= within_cells:
-                    return True
+    if cell < 0:
+        return False
+    y, ppl, c = _cols(rec["polity_log"])
+    cand = np.flatnonzero((y > y0 + 100) & (y <= y0 + within_years) & (ppl >= share * peak) & (c >= 0))
+    for i in cand:
+        ang = float(np.arccos(np.clip(xyz[int(c[i])] @ xyz[cell], -1, 1)))
+        if ang / spacing <= within_cells:
+            return True
     return False
 
 
 def report(out: Path, records=None) -> str:
     """records: already-parsed results (G4's report passes its own without the G4-only fields; Codex review 037,
     finding 3)."""
-    recs = records if records is not None else _load(out, "run_w*_s*.json")
+    recs = records if records is not None else _load(out)
     allr = [r for r in recs if r.get("status") == "completed"]
     runs = [r for r in allr if r.get("institutions", True)]
     knock = [r for r in allr if not r.get("institutions", True)]

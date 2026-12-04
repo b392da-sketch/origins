@@ -19,11 +19,14 @@ on:
         description: "Planet number"
         required: true
       years:
-        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare; -3: the report trial alone, on the record artifact of run_id, named in artifact)"
+        description: "Years to profile (0: restore only; -1: build the final record, then the report on copies; -2: build the record with old_ref's code and this code, and compare; -3: the report trial alone, on the record artifact of run_id, named in artifact; -4: a rehearsal of the gate's report job on that record, copied as the roster's distinct histories, without pushing)"
         default: "2"
       copies:
-        description: "With -1: copies of the record for the report trial"
+        description: "With -1, -3, -4: copies of the record for the report trial or rehearsal"
         default: "20"
+      deepen:
+        description: "With -4: earlier copies of the kept polity rows added to each record (a log reaching further back)"
+        default: "0"
       old_ref:
         description: "With -2: the commit whose record builder is compared"
         default: ""
@@ -53,7 +56,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-gate.txt
       - uses: actions/download-artifact@v4
-        if: inputs.years != '-3'
+        if: inputs.years != '-3' && inputs.years != '-4'
         with:
           name: ${{ inputs.artifact }}
           path: /tmp/ckpt
@@ -68,14 +71,14 @@ jobs:
           python -m gates.record_compare build $PWD /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} out/new
           python -m gates.record_compare compare out/old out/new /tmp/old | tee out/compare.txt
       - uses: actions/download-artifact@v4          # a record built by an earlier -1 run
-        if: inputs.years == '-3'
+        if: inputs.years == '-3' || inputs.years == '-4'
         with:
           name: ${{ inputs.artifact }}
           path: out/records
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - name: profile
-        if: inputs.years != '-2' && inputs.years != '-3'
+        if: inputs.years != '-2' && inputs.years != '-3' && inputs.years != '-4'
         run: |
           mkdir -p out
           python -m gates.profile_ckpt /tmp/ckpt/${{ inputs.history }}.zip ${{ inputs.planet }} ${{ inputs.years }} out/profile
@@ -99,6 +102,28 @@ jobs:
             python -m gates.report_trial report $R $N /tmp/trial 2>&1 | tee -a out/trial_report.txt || true
             cp /tmp/trial/report.md out/trial_report_x$N.md 2>/dev/null || true
           done
+      - name: report job rehearsal
+        if: inputs.years == '-4'
+        run: |
+          # the gate's report job (gates/report_job.sh) on the roster's histories as the stages leave them, each a
+          # distinct copy of the record with its polity log deepened, measuring memory, disk at each phase and the
+          # push, without pushing (Codex's recheck of review 049, finding 2)
+          R=$(ls out/records/run_w${{ inputs.planet }}_s*.json)
+          mv "$R" /tmp/record.json && rm -rf out/records
+          python -m gates.report_trial stage /tmp/record.json ${{ inputs.copies }} artifacts ${{ inputs.deepen }}
+          rm /tmp/record.json
+          cp gates/requests/g4a.json /tmp/request.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("/tmp/request.json"))
+          r["label"] = "rehearsal"
+          json.dump(r, open("/tmp/request.json", "w"))
+          PY
+          START=$(date +%s)
+          REHEARSAL=1 gates/report_job.sh /tmp/request.json 2>&1 | tee out/rehearsal.txt || true
+          echo "report job in $(( $(date +%s) - START )) s" | tee -a out/rehearsal.txt
+          cp report.md out/rehearsal_report.md || true
+          du -sh pub/results/rehearsal | tee -a out/rehearsal.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -554,8 +554,9 @@ class Review046(unittest.TestCase):
         self.assertEqual(dup, ["w1_s1"])
         self.assertEqual(extra, ["w9_s9"])
         self.assertEqual([R._ident(r) for r in keep], ["w2_s1"])
-        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "gate.yml").read_text()
-        self.assertIn("uniq -d", wf)
+        root = Path(__file__).resolve().parent.parent      # the report job's shell (gates/report_job.sh since the
+        wf = (root / ".github" / "workflows" / "gate.yml").read_text() + (root / "gates" / "report_job.sh").read_text()
+        self.assertIn("uniq -d", wf)                           # recheck of review 049)
 
     def test_6_a_polity_keeps_its_whole_life_when_the_log_is_cut(self):
         from origins import persist
@@ -585,7 +586,8 @@ class Review046(unittest.TestCase):
         r = subprocess.run(["bash", str(sh)], env={**os.environ, "PATH": d + os.pathsep + os.environ["PATH"]},
                            capture_output=True, cwd=d)
         self.assertEqual(r.returncode, 1)
-        wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "gate.yml").read_text()
+        root = Path(__file__).resolve().parent.parent
+        wf = (root / ".github" / "workflows" / "gate.yml").read_text() + (root / "gates" / "report_job.sh").read_text()
         self.assertIn("push_results.sh || RC=5", wf)
 
 
@@ -1244,3 +1246,137 @@ class Review049Finding3(unittest.TestCase):
             R.ON_DISK_ROWS = old
             shutil.rmtree(d, True)
         self.assertEqual(a, b)
+
+
+class Rechecks049b(unittest.TestCase):
+    """Codex's recheck of review 049 (findings 1 and 3) and second recheck of review 048 (findings 1 and 2), 4 December
+    2026 (each failed on main 83c24be)."""
+
+    @staticmethod
+    def _stage(limit_kb=None):
+        """The real gates/run_job.sh in scratch, with a stand-in worker that links a finished record and a gzip
+        companion of 32 KiB into the results, and a checkpoint from a previous stage (Codex's reproduction)."""
+        import gzip
+        import hashlib
+        import json
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        root = Path(__file__).resolve().parent.parent
+        t = Path(tempfile.mkdtemp())
+        (t / "gates").mkdir()
+        for f in ("run_job.sh", "companions.py", "__init__.py"):
+            if (root / "gates" / f).exists():               # (no companions.py before 4 December 2026)
+                shutil.copy(root / "gates" / f, t / "gates" / f)
+        src = t / "src"
+        src.mkdir()
+        with gzip.open(src / "run_w1_s1.detail.json.gz", "wb", compresslevel=0) as g:
+            g.write(os.urandom(32 * 1024))
+        side = src / "run_w1_s1.detail.json.gz"
+        rec = {"status": "completed", "world_seed": 1, "run_seed": 1, "companions": {side.name: {
+            "bytes": side.stat().st_size, "sha256": hashlib.sha256(side.read_bytes()).hexdigest()}}}
+        (src / "run_w1_s1.json").write_text(json.dumps(rec))
+        (t / "gates" / "fakegate.py").write_text(
+            "import os, sys\nfrom pathlib import Path\nd = Path('gates/results_fakegate'); d.mkdir(parents=True, "
+            "exist_ok=True)\nfor f in Path(sys.argv[0]).resolve().parent.parent.joinpath('src').iterdir():\n"
+            "    os.link(f, d / f.name)\n")
+        (t / "req.json").write_text(json.dumps({"gate": "fakegate", "label": "x", "years": 1}))
+        ck = t / "ckpt"
+        ck.mkdir()
+        (ck / "w1_s1.zip").write_bytes(b"checkpoint")
+        (ck / "w1_s1.json").write_text("{}")
+        lim = f"ulimit -f {limit_kb}; " if limit_kb else ""
+        p = subprocess.run(["bash", "-c", f"trap '' XFSZ; {lim}exec gates/run_job.sh req.json run 1:1"], cwd=t,
+                           env={**os.environ, "CKPT": str(ck), "PYTHONPATH": str(t)}, capture_output=True,
+                           text=True)
+        return t, ck, p
+
+    def test_049r_1_a_cut_companion_keeps_the_history_unfinished(self):
+        t, ck, p = self._stage(limit_kb=8)                  # an 8 KiB file-size limit while staging
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse((t / "out" / "run_w1_s1.json").exists())           # (copied before)
+        self.assertTrue((ck / "w1_s1.zip").exists())                         # (removed before)
+        self.assertEqual([f for f in (t / "evidence").iterdir()], [])       # no cut companion left
+        self.assertIn("NOT staged", p.stdout)
+
+    def test_049r_1_a_whole_stage_moves_record_and_companion(self):
+        t, ck, p = self._stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue((t / "out" / "run_w1_s1.json").exists())
+        self.assertEqual((t / "evidence" / "run_w1_s1.detail.json.gz").read_bytes(),
+                         (t / "src" / "run_w1_s1.detail.json.gz").read_bytes())
+        self.assertFalse((ck / "w1_s1.zip").exists())
+        self.assertTrue((t / "ckpt_done" / "w1_s1.zip").exists())          # restored if the evidence upload fails
+
+    def test_049r_1_the_record_names_its_companions(self):
+        import hashlib
+        import json
+        import tempfile
+        from gates import g3
+        d = Path(tempfile.mkdtemp())
+        rec = {"status": "completed", "_arrays": {"disease_log": np.arange(12).reshape(3, 4)},
+               "_detail": {"tech_inventions": [[1, 2]]}}
+        g3.write_record(rec, d / "run_w1_s1.json")
+        made = json.loads((d / "run_w1_s1.json").read_text())["companions"]
+        self.assertEqual(sorted(made), ["run_w1_s1.detail.json.gz", "run_w1_s1.disease_log.npz"])
+        for name, want in made.items():
+            b = (d / name).read_bytes()
+            self.assertEqual((len(b), hashlib.sha256(b).hexdigest()), (want["bytes"], want["sha256"]))
+
+    def test_049r_3_the_g3_report_reads_records_only(self):
+        import gzip
+        import json
+        import tempfile
+        from gates import g3_report
+        d = Path(tempfile.mkdtemp())
+        rec = json.loads((Path(__file__).resolve().parent / "fixtures" / "g4_small_record.json").read_text())
+        with gzip.open(d / "run_w1_s1.json.gz", "wt") as f:
+            json.dump(rec, f)
+        with gzip.open(d / "run_w1_s1.detail.json.gz", "wt") as f:
+            json.dump({"tech_inventions": [[1, 2]] * 2000}, f)
+        b = (d / "run_w1_s1.detail.json.gz").read_bytes()
+        (d / "run_w1_s1.detail.json.gz").write_bytes(b[:len(b) // 2])      # a cut companion
+        self.assertEqual(len(g3_report._load(d)), 1)        # (two, or EOFError with the companion cut, before)
+
+    def test_048r2_1_a_chain_through_an_unrecorded_split_is_counted(self):
+        from origins import explain
+        from gates import g0
+        w = World.new(1, 1, g0._planet(1))
+        b = w.living_bands()[1]
+        b.parent = w.living_bands()[0].id               # a group's split: no fission event names it
+        self.assertIsNone(explain._fission_of(w, b.id))
+        good, gaps = set(), set()
+        self.assertTrue(explain.resolvable(w, {"band": b.id}, good=good, gaps=gaps))
+        self.assertTrue(explain.has_gap({"band": b.id}, gaps))
+        self.assertTrue(explain.resolvable(w, {"band": b.id}, good=good, gaps=gaps))     # cached, still counted
+        self.assertTrue(explain.has_gap({"band": b.id}, gaps))
+        other = w.living_bands()[0]
+        self.assertTrue(explain.resolvable(w, {"band": other.id}, good=good, gaps=gaps))
+        self.assertFalse(explain.has_gap({"band": other.id}, gaps))
+
+    def test_048r2_2_a_checkpoint_without_the_recipe_is_not_continued(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        w.label = ""                                     # labeled, as from 3 December 2026
+        env = {k: v for k, v in g0._env().items() if k != "arith_recipe"}       # as written by 439ddb3
+        pr = g2.new_probe()
+        pr["arm"] = ""
+        pr["stage_envs"] = [{**env, "from_year": int(w.year)}]
+        (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr, "arm": ""}))
+        real = engine.step
+
+        def stop(*_):
+            raise AssertionError("continued a checkpoint without the fingerprint's recipe")
+        engine.step = stop
+        try:
+            with self.assertRaises(RuntimeError) as e:
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step = real
+        self.assertIn("recipe", str(e.exception))

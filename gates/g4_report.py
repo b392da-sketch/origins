@@ -565,15 +565,23 @@ def report(out: Path) -> str:
     tot = {}
     for r in allr:
         for k, v in r.get("chains", {}).items():
-            t = tot.setdefault(k, [0, 0, 0])
-            for i in range(3):
+            t = tot.setdefault(k, [0, 0, 0, 0])
+            for i in range(min(4, len(v))):
                 t[i] += v[i]
+    gapped = sum(v[3] for v in tot.values())
+    old = any(len(v) < 4 for r in allr for v in r.get("chains", {}).values())
     absent = [k for k in REQUIRED_CHAINS if tot.get(k, [0])[0] == 0]
     bad = {k: v for k, v in tot.items() if v[1] != v[2]}
     ok11 = False if bad else (None if absent else bool(tot))
     checks.append(("11. Traceable", ok11,
-                   "; ".join(f"{k}: {v[2]:,} of {v[1]:,} sampled resolve ({v[0]:,} events)" for k, v in sorted(tot.items()))
-                   + (f". Never happened in any history: {', '.join(absent)}" if absent else "")))
+                   "; ".join(f"{k}: {v[2]:,} of {v[1]:,} sampled resolve ({v[0]:,} events"
+                             + (f"; {v[3]:,} through a group's split whose reason is not recorded" if v[3] else "")
+                             + ")" for k, v in sorted(tot.items()))
+                   + (f". Never happened in any history: {', '.join(absent)}" if absent else "")
+                   + (f". Chains resolving only through a group's split whose reason is not recorded (the split names "
+                      f"its parent): {gapped:,} of {sum(v[1] for v in tot.values()):,} sampled (Codex's second recheck "
+                      f"of review 048, finding 1)" if not old else ". Chains through an unrecorded split: not counted "
+                      "in records from before 4 December 2026")))
 
     # 12 variation: which, where and when; 13 speed
     first = {}

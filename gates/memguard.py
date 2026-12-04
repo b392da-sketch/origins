@@ -52,7 +52,7 @@ def _where(main_id, depth=4) -> str:
                       for fr in reversed(st[-depth:]))
 
 
-def start(label: str, every: float = 30.0) -> None:
+def start(label: str, every: float = 30.0, stream=None) -> None:
     floor = float(os.environ.get("ORIGINS_MEM_FLOOR_GB", 1.5))
     limit = float(os.environ.get("ORIGINS_MEM_LIMIT_GB", "inf"))
     t0 = time.time()
@@ -66,12 +66,12 @@ def start(label: str, every: float = 30.0) -> None:
             now = time.time() - t0
             if av < floor or a > limit:
                 print(f"[memguard {label}] STOPPED at {now:.0f} s: {a:.2f} GB anon (peak {PEAK[0]:.2f}), "
-                      f"{av:.2f} GB available; at {_where(main_id, 12)}", flush=True)
-                sys.stdout.flush()
+                      f"{av:.2f} GB available; at {_where(main_id, 12)}", flush=True, file=stream or sys.stdout)
+                (stream or sys.stdout).flush()
                 os._exit(9)
             if now - last >= every:
                 print(f"[memguard {label}] {now:.0f} s: {a:.2f} GB anon (peak {PEAK[0]:.2f}), {av:.2f} GB available; "
-                      f"at {_where(main_id)}", flush=True)
+                      f"at {_where(main_id)}", flush=True, file=stream or sys.stdout)
                 last = now
             time.sleep(0.2)
 

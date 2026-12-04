@@ -58,7 +58,9 @@ The G4a record is the G3 record, so G3's checks can be re-run on it (check 1). I
 - `run_….disease_log.npz` and `run_….disease_spells.npz`: the disease rows and spells. Check 10's sums are in the record (`disease_spell_tally`, `disease_contact`, `disease_log_rows`).
 - `run_….detail.json.gz`: the inventions, losses and recoveries, and inventions and losses by band. Checks 3 and 5 read the counts per census band-century, which are in the record (`census_counts`).
 
-These files are written before the record, and removed if the record is not written. They are kept in the report artifact (90 days) but not on the results branch. The report on 100 copies of planet 4's mature record (the worst case for the roster) took 50 minutes at a peak of 9.17 GB.
+These files are written before the record, and removed if the record is not written. The record names each with its size and sha256 (`companions`). A stage moves a finished history's record and its companions out (`gates/companions.py`), checking each copy against those sums; a history that fails this keeps its checkpoint and the stage fails (Codex's recheck of review 049, finding 1). The companions are kept in each stage's `companions-*` artifact (90 days). The report job does not download them (it reads only the records), and they are not on the results branch.
+
+**The report job (`gates/report_job.sh`).** It moves the records into place (one copy on disk), runs the report under memguard, compresses every record for the results branch, and refuses a push over GitHub's 2 GB limit before trying it. It prints free disk at each phase. The report on 100 copies of planet 4's mature record (the worst case for the roster) took 50 minutes at a peak of 9.17 GB; a rehearsal of the whole job on 100 distinct records with their polity logs deepened (`profile.yml`, mode -4) is recorded in the answer to the recheck of review 049.
 
 ## How each check is measured (`gates/g4_report.py`)
 

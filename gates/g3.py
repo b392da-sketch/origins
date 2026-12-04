@@ -428,11 +428,21 @@ def write_record(rec, dest: Path, step=None):
     """The record as JSON, whole or not at all (written under a temporary name, then renamed: Codex review 049,
     finding 2), with its arrays (rec["_arrays"], taken out of the record) in `<name>.<array>.npz` and its rows of
     detail (rec["_detail"]) in `<name>.detail.json.gz` beside it, written first, so a record never exists without
-    them (finding 3)."""
+    them (finding 3). The record names each of them with its size and sha256 (`companions`), so every later copy can
+    be checked against what was written (Codex's recheck of review 049, finding 1)."""
+    import hashlib
     arrays = rec.pop("_arrays", {}) or {}
     detail = rec.pop("_detail", {}) or {}
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmps = []
+    made = {}
+
+    def note(side):
+        h = hashlib.sha256()
+        with open(side, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+        made[side.name] = {"bytes": side.stat().st_size, "sha256": h.hexdigest()}
     try:
         if detail:                               # rows kept as evidence that no check reads, compressed
             import gzip
@@ -443,6 +453,7 @@ def write_record(rec, dest: Path, step=None):
                 json.dump(detail, f)
             t.replace(side)
             tmps.append(side)
+            note(side)
         for k, a in arrays.items():
             side = dest.with_name(dest.name[:-len(".json")] + f".{k}.npz")
             t = side.with_name(side.name + ".part")
@@ -451,6 +462,9 @@ def write_record(rec, dest: Path, step=None):
                 np.savez_compressed(f, rows=a)
             t.replace(side)
             tmps.append(side)                    # removed again if the record itself is not written
+            note(side)
+        if made:
+            rec["companions"] = made
         text = json.dumps(rec)
         if step:
             step(f"serialised ({len(text) / 2 ** 20:.0f} MiB)")
