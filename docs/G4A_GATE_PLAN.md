@@ -63,7 +63,7 @@ These files are written before the record, and removed if the record is not writ
 **The report job (`gates/report_job.sh`).** It moves the records into place (one copy on disk) and runs the report under memguard. Then it compresses every record and tests each whole.
 
 **Where the records are published (Ben, 4 December 2026).** The rehearsal's compressed records came to 5.1 GB, more than GitHub takes in one push (2 GB), and they would add about 3 GB to the repository per gate.
-- **The records** are the assets of a GitHub release, tag `gate-<label>-<run id>`. To fetch them: `gh release download gate-<label>-<run id> --repo b392da-sketch/origins`.
+- **The records** are the assets of a GitHub release, tag `gate-<label>-<run id>-<attempt>` (see below). To fetch them: `gh release download <tag in RUN.txt> --repo b392da-sketch/origins`.
 - **In git**, on the `gate-results` branch under `results/<label>/`: the report, the request, `RUN.txt` (run, commit and release), and `records.tsv` (each record's name, bytes and sha256).
 - **The order:** the release is checked against the manifest before git names it. If the release lacks a record, nothing goes to git and the job fails.
 - **Failures:** any failed compression, commit or upload fails the job.
@@ -133,3 +133,7 @@ Planet 4 was projected to need about 18 to 20 stages. Ben chose to raise the lim
 - **The polity log:** kept whole, up to 40 million rows.
 - **The final record:** written whole or not at all.
 - **Seshat:** the comparison of technology against scale (`docs/M4_SPECIFICATION_v1.md`) is not measured, and the report says so.
+
+**Release per attempt, and checks by digest (4 December 2026, Codex's third recheck of review 049).**
+- **The release's tag** is `gate-<label>-<run id>-<attempt>`, and `RUN.txt` on the branch names it.
+- **The check:** before git is written, the release is downloaded and each asset must match `records.tsv` by name, size and sha256.

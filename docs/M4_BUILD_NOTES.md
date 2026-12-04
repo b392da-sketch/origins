@@ -1572,3 +1572,9 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **The gate's records** are published as the assets of a GitHub release for the run. The report, the request and a manifest of the records go to `gate-results` in git.
 - **Check 11** keeps its pass mark, with the count of chains through an unrecorded split reason reported beside it.
 - **The release route was proven on GitHub (profile -5, run 47295544073).** It published three records to a throwaway release and branch, then downloaded and checked them against the manifest, and deleted the release and branch.
+
+**After Codex's third recheck of 049 and fourth of 048 (4 December 2026).**
+- **Releases:** each attempt of a gate run publishes to its own release, so a rerun never touches assets an earlier report names.
+- **Checking a release:** it is now checked by downloading it and comparing each asset's sha256 with the manifest.
+- **Checkpoints:** a sidecar names its archive by sha256, so a world and observations from two runs cannot be paired.
+- **Negative result:** my answer to the third recheck of 048 claimed that pairs from different runs were refused. That held only when the runs differed in identity or arithmetic.

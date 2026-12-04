@@ -86,3 +86,12 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, and there the resume guard stops a history if the arithmetic differs.
 
 **Ben's decision on Check 11 (4 December 2026):** the pass mark stays as planned, and the count of chains through an unrecorded split reason is reported beside it for each kind. That is how the code behaves now. The decision is recorded in `docs/G4A_GATE_PLAN.md`.
+
+## After Codex's fourth recheck (4 December 2026)
+
+**A sidecar from another run with the same tick, identity, arm and arithmetic was accepted. Confirmed; fixed.** My earlier statement that a pair from different runs is refused was too broad. It held only when the runs differed in those fields or in arithmetic. I reproduced Codex's case with two genuine worlds that differ in their state.
+- **The fix:** the sidecar now records the sha256 of the archive it was written with, computed from the finished temporary file before both are renamed into place. The worker refuses a checkpoint whose archive does not hash to that value (`gates/g4.py::_sha256`, `worker`). It makes this check after the earlier checks, so their messages are unchanged.
+- **The cost:** one hash of the archive at each save and each resume. That is a few seconds for a checkpoint of a few GB.
+- **The test:** `tests/test_g4.py::Rechecks049c::test_048r4_a_sidecar_from_another_run_is_refused` pairs an archive with a sidecar that names another world's archive, and the worker stops. Its own pair reaches `engine.step`. The test fails on `2608cbf`. The fixture in `Review047`, which writes its sidecar by hand, now records its archive's hash.
+
+**Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.

@@ -198,3 +198,19 @@ To fetch the records for review: `gh release download gate-<label>-<run id> --re
 - **The whole job** took 49 seconds.
 
 **A slip in the trial step, not in the gate.** The step printed the job's exit as 0. It read the status after `tee`, which is always 0, so the trial's printed exit says nothing. The gate's workflow calls `report_job.sh` directly, and the tests check its exit codes.
+
+## After Codex's third recheck (4 December 2026)
+
+**1. A failed rerun could delete assets that an already-published report names. Confirmed; fixed.** I reproduced it on `2608cbf` with a stand-in release service. The first publication succeeded. The rerun of the same run deleted the asset under `--clobber`, failed its upload and exited 9. Git still named the release, and the release no longer held the record.
+- **The fix:** each attempt of a run publishes to its own release, `gate-<label>-<run id>-<attempt>`, and nothing is ever clobbered. Actions sets the attempt number (`RUN_ATTEMPT` from `github.run_attempt`). A rerun can only add a new release beside the old one. The job writes the tag to `release_tag.txt`, and profile mode -5 reads it from there.
+- **The test:** `tests/test_g4.py::Rechecks049c::test_049r3_1_*` publishes the first attempt, then runs the second attempt with every upload lost. The second attempt exits 9, the first release still holds its record, and git's `RUN.txt` still names that release.
+
+**2. The release check compared names and sizes, not the manifest's sha256. Confirmed; fixed.** I reproduced it on `2608cbf`. A stand-in that changed one byte of the upload, keeping the same size, was published with exit 0.
+- **The fix:** each round downloads what the release holds, and every asset must match its manifest row by name, size and sha256.
+  - An asset that does not match is deleted, through the REST API by its id. Missing ones are uploaded without `--clobber`.
+  - The job then checks again, up to four checks. Git is written only after a check that matches the manifest in full.
+  - Deleting is safe here because only this attempt's release can hold the asset, and nothing names it yet.
+- **The cost:** the job downloads the records once more, about 5 GB for the full roster. Disk had 62 GB free at that point in the rehearsal.
+- **The tests:** an upload that changes a byte every time exits 9, with nothing in git. One that changes a byte only on the first upload is caught, replaced and then published. Both fail on `2608cbf`.
+
+**The full 100-history upload** has not been run on GitHub, as Codex notes. Profile mode -5 has now run again with this code on three records (run 47315009654). Its result is below.
