@@ -174,7 +174,7 @@ Codex's verification of run 47278521954 is right that the inputs were 100 copies
 **2. A failed results upload left finished checkpoints outside the checkpoint upload. Confirmed; fixed.** In all 24 stages the results upload now has `id: results`. The step that moves `ckpt_done/` back runs if either upload failed, before the checkpoints are uploaded. A history whose result was not kept continues in the next stage. Its companions are uploaded again then, under that stage's name, and the report does not download companions.
 - **The test** checks the order in every stage: the results upload, then the restore on either failure, then the checkpoint upload. It fails on `9746a37`.
 
-The full suite passes (412 tests).
+The full suite passes (413 tests).
 
 **Ben's decision on publication (4 December 2026): the records go to a GitHub release, and the report to git.** `gates/report_job.sh` now works in this order:
 1. **Compress and test.** It compresses every record and tests each one whole, then writes `records.tsv` (name, bytes, sha256).
