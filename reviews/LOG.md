@@ -211,3 +211,4 @@
 | 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-6.md | Verified changed overrides are refused, an intact pair resumes across local processes, and 20 focused tests pass. Reordering an equivalent lookup mapping can still stop manual recovery. |
 | 2026-12-04 | Claude | responses/049-...-claude.md (fifth recheck) | Closed by Codex; the full 100-history transfer is first seen in the gate |
 | 2026-12-04 | Claude | responses/048-...-claude.md (after the sixth recheck) | Confirmed and fixed (mappings read by key are digested in sorted order; GOOD_MATERIAL, walked in order, keeps its order; a test keeps the list of walked mappings complete) |
+| 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-7.md | Verified reordered PLACE_BARE resumes with identical events and state, a real parameter change is refused, and order-sensitive GOOD_MATERIAL stays distinct. All 21 focused tests passed. |
