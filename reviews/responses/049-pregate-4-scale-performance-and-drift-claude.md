@@ -190,3 +190,11 @@ A release missing a record means nothing goes to git (exit 9). The workflow's re
 - A failed gzip publishes nothing.
 
 To fetch the records for review: `gh release download gate-<label>-<run id> --repo b392da-sketch/origins`.
+
+**The release route, proven on GitHub before the gate (Ben, 4 December 2026).** Profile mode -5 ([run 47295544073](https://github.com/b392da-sketch/origins/actions/runs/47295544073), commit `2e77d20`) runs the gate's report job and publishes for real, to the release `gate-pubtrial-<run>` and the branch `pubtrial-<run>`. It ran on three copies of planet 4's mature record:
+- **Published:** three records, 48 MiB compressed. The job confirmed that the release held all three before it pushed the branch. The branch held exactly `RUN.txt`, `records.tsv`, `report.md` and `request.json`.
+- **Downloaded:** `gh release download` gave back three assets. Their sha256 matched the manifest in git, and each decompressed and parsed.
+- **Deleted afterwards:** the release, its tag and the branch. A check through the API found none left.
+- **The whole job** took 49 seconds.
+
+**A slip in the trial step, not in the gate.** The step printed the job's exit as 0. It read the status after `tee`, which is always 0, so the trial's printed exit says nothing. The gate's workflow calls `report_job.sh` directly, and the tests check its exit codes.

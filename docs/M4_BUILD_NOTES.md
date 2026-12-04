@@ -1571,3 +1571,4 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Ben's decisions (4 December 2026).**
 - **The gate's records** are published as the assets of a GitHub release for the run. The report, the request and a manifest of the records go to `gate-results` in git.
 - **Check 11** keeps its pass mark, with the count of chains through an unrecorded split reason reported beside it.
+- **The release route was proven on GitHub (profile -5, run 47295544073).** It published three records to a throwaway release and branch, then downloaded and checked them against the manifest, and deleted the release and branch.
