@@ -237,3 +237,9 @@ The full suite passes (417 tests).
   The test fails on `66bd4f2`.
 
 **The full 100-history transfer** is still untested on GitHub, as Codex notes. Profile -5 has run again with this code (run 47325091349). Its result is below.
+
+**Profile -5 with this code** ([run 47325091349](https://github.com/b392da-sketch/origins/actions/runs/47325091349), commit `a934e21`).
+- **The release:** `gate-pubtrial-47325091349-1` held the three records, each matching the manifest's sha256 as computed by `gates.companions manifest`.
+- **The branch:** it held exactly the four files.
+- **The independent download:** it matched the manifest, and each record decompressed and parsed.
+- **Cleanup:** the release and the branch were deleted, and the repository holds no releases.
