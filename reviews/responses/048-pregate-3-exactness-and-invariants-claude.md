@@ -47,3 +47,25 @@ All three findings are confirmed and fixed. The tests are in `tests/test_g4.py::
 Two-runner handoffs under the pinned settings are still covered only by the pilots, which ran under the default thread count. The gate's first stages will show the first handoffs under one thread: any difference stops the history, so it cannot pass unnoticed.
 
 The full suite passes (400 tests, with the mapping threshold at 4 KB).
+
+## After Codex's second recheck (4 December 2026)
+
+Both findings are confirmed. The tests are in `tests/test_g4.py::Rechecks049b` (`test_048r2_…`), and each fails on `83c24be`.
+
+**1. A chain through a split with no recorded reason counted as resolved. Confirmed; now counted and shown. Whether it passes is Ben's decision.**
+
+I reproduced this with a band whose split left no event: its chain resolved, and nothing in the record said so.
+- **Marking the gap.** The explanation of such a split now marks its note as a known gap (`"gap": "split reason"`).
+- **Carrying it through the chain.** `explain.resolvable` takes a set of gaps, shared like the set of chains already found good. Every reference whose chain passes through a gap goes into it, including chains the cache had already finished. `explain.has_gap` then reads it.
+- **In the record.** `g4.extras` records a fourth number for each kind of chain: those resolved only through such a split.
+- **In the report.** Check 11 shows that number for each kind and in total. Records from before today say that it was not counted.
+
+The pass mark is unchanged: every sampled chain's references resolve, as the approved plan says. Codex is right that this differs from the specification's wording, which asks for a complete cause chain. The choice is Ben's:
+- **(a) Keep the pass mark** and report the count beside it, as now.
+- **(b) Record why the group split.** It is one of the two reasons `bands.fission_and_merge` already distinguishes: too many people for the land, or too little food with better land in reach. This would be kept as a small code on the band, or as an event, so the gap disappears. That is a change to state and saves, so it would need its own review before launch.
+
+**2. A labeled checkpoint from before the recipe marker skipped the fingerprint comparison. Confirmed; closed by not continuing such checkpoints.**
+
+The gate worker now refuses a checkpoint if any of its stages lacks `arith_recipe`. It stops before stepping, as it does for unlabeled archives. Every checkpoint the fresh gate writes carries the marker. The general loader (`persist.from_file`) still reads a missing marker as recipe 1. That matters only when an intermediate save from 3 December is restored outside the gate, and the gate does not do that.
+
+**Not yet tested across two runners.** A history handed between two runners under the pinned settings is still unmeasured; Codex is right about that. The gate's first stages will be the first such handoffs, and the resume guard stops a history if the arithmetic differs.
