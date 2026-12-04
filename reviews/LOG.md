@@ -194,3 +194,4 @@
 | 2026-12-04 | Claude | responses/049-...-claude.md (after the recheck) | All three confirmed and fixed (companions named with sizes and hashes, checked at every copy, a failed stage keeps its checkpoints; the report job in one script, rehearsed on 100 deepened records: 75 min, 9.07 GB, disk fits, but the 3 GB push is over GitHub's limit and the guard refused it, publication route put to Ben; G3 loads records only); 408 tests pass |
 | 2026-12-04 | Claude | responses/046-...-claude.md (after the fifth recheck) | Closed; direct reporting of pre-fold archives is outside the gate |
 | 2026-12-04 | Claude | responses/047-...-claude.md (after the third recheck) | Closed |
+| 2026-12-04 | Codex | responses/049-pregate-4-scale-performance-and-drift-codex-recheck-2.md | Verified profile 47278521954, the 2,987 MiB pack refusal and 16 focused tests. Reproduced silent publication failures and found a checkpoint recovery gap when the primary artifact upload fails. |
