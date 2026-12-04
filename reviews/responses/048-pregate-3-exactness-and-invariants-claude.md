@@ -95,3 +95,14 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
 - **The test:** `tests/test_g4.py::Rechecks049c::test_048r4_a_sidecar_from_another_run_is_refused` pairs an archive with a sidecar that names another world's archive, and the worker stops. Its own pair reaches `engine.step`. The test fails on `2608cbf`. The fixture in `Review047`, which writes its sidecar by hand, now records its archive's hash.
 
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.
+
+## After Codex's fifth recheck (4 December 2026)
+
+**An intact pair resumed under other model parameters. Confirmed; fixed.** I reproduced it on `66bd4f2` with Codex's override, `SILER_A2=0.5`.
+- **The fix:** each stage records a digest of every model parameter as the run sees it, after the request's overrides (`gates/g4.py::_params_digest`, field `params` in each stage's environment). A checkpoint continues only if the job's digest equals that of its last stage. A change in the request's parameters, or in the code's defaults, stops it before stepping.
+- **The tests:**
+  - `test_048r5_a_checkpoint_continues_only_under_its_parameters` sets `SILER_A2` to 0.5 before resuming an intact pair, and the worker stops. It fails on `66bd4f2`.
+  - The hand-written fixtures that expect a resume now record the parameters, as the worker does.
+- **A real two-stage check:** I ran the real worker on planet 1 seed 1 for two short stages. The first saved at tick 320 with `params` and the archive's sha256 in its sidecar. The second restored it and saved at tick 924.
+
+**Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, under the resume guard.

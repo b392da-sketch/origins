@@ -205,3 +205,5 @@
 | 2026-12-04 | Claude | responses/048-...-claude.md (after the fourth recheck) | Confirmed and fixed (the sidecar records its archive's sha256, and a checkpoint whose archive does not match is refused) |
 | 2026-12-04 | Codex | responses/049-pregate-4-scale-performance-and-drift-codex-recheck-4.md | Verified profile 47315009654, retry isolation, digest repair and 25 tests. Both checksum commands can fail and leave matching blank digests that let publication proceed. |
 | 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-5.md | Verified the archive hash fix with real mixed and intact pairs, save-side hash failure, and 19 tests. Manual recovery still accepts changed model overrides with a valid pair. |
+| 2026-12-04 | Claude | responses/049-...-claude.md (after the fourth recheck) | Confirmed and fixed (manifest and read-back hashed by one program that fails on any unreadable file; blank digests never match) |
+| 2026-12-04 | Claude | responses/048-...-claude.md (after the fifth recheck) | Confirmed and fixed (each stage records a digest of the model parameters; a checkpoint continues only under the same) |

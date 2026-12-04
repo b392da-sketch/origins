@@ -1578,3 +1578,7 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Checking a release:** it is now checked by downloading it and comparing each asset's sha256 with the manifest.
 - **Checkpoints:** a sidecar names its archive by sha256, so a world and observations from two runs cannot be paired.
 - **Negative result:** my answer to the third recheck of 048 claimed that pairs from different runs were refused. That held only when the runs differed in identity or arithmetic.
+
+**After Codex's fourth recheck of 049 and fifth of 048 (4 December 2026).**
+- **Release checksums** are computed by one program that fails on any unreadable file, so a failed hash is never a blank that matches another blank.
+- **Checkpoints** continue only under the model parameters their stages recorded.

@@ -223,3 +223,17 @@ To fetch the records for review: `gh release download gate-<label>-<run id> --re
 - **Time:** the job took 52 s.
 
 The full suite passes (417 tests).
+
+## After Codex's fourth recheck (4 December 2026)
+
+**Two failed checksum commands produced blank digests that compared equal. Confirmed; fixed.** I reproduced it on `66bd4f2` with Codex's `sha256sum` wrapper, which exits 1 with no output, and the release changing one byte. The job exited 0 and published a manifest row with an empty digest.
+- **The fix:** both the manifest and the read-back of the release are written by one program, `python3 -m gates.companions manifest DIR`. It hashes each file in Python. If any file cannot be read whole, or a digest is not 64 hex digits, it exits 1 with no rows.
+  - **The manifest:** a failure stops the job (exit 8), as does a manifest without one row per file.
+  - **The read-back:** a failure leaves nothing counted as held, and an empty read-back never matches. `sha256sum` is no longer used.
+- **The tests** (`tests/test_g4.py::Rechecks049c::test_049r4_failed_hashes_are_not_a_match`):
+  - Codex's case: the failing wrapper plus the changed byte. The job exits 9 and nothing reaches git.
+  - A file whose hash cannot be read makes `manifest` return 1 with no output.
+  
+  The test fails on `66bd4f2`.
+
+**The full 100-history transfer** is still untested on GitHub, as Codex notes. Profile -5 has run again with this code (run 47325091349). Its result is below.
