@@ -285,8 +285,13 @@ def sweep_rows(w):
     if not kept:
         return
     seats = {p.seat for p in getattr(w, "polities", {}).values() if p.alive}
+    goods = getattr(w, "goods", None)
     for i in sorted(kept):
         if i not in seats:
+            # releasing clears the row: goods still on it would vanish after the tick's goods check (Codex review
+            # 048, finding 3); the normal end of a band books them as lost first, so any here is a fault
+            if goods is not None and goods.has([i])[0] and np.any(goods[i] != 0):
+                w.invariant_failures.append(f"t={w.t}: goods left on ended band {i}'s row when it was released")
             w.band_rows.release(i)
             kept.discard(i)
 

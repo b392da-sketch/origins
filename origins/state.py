@@ -63,8 +63,18 @@ class People:
         cap = len(self.alive)
         while cap < need:
             cap *= 2
-        for f, dt in FIELDS.items():
-            setattr(self, f, spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1))
+        # every column grown first, then all set together: a failure part-way (a full disk) leaves the table as it
+        # was, never some columns longer than others (Codex review 047, finding 3)
+        grown = {}
+        try:
+            for f in FIELDS:
+                grown[f] = spill.regrow(getattr(self, f), cap, 0 if f in _ZERO_DEFAULT else -1)
+        except BaseException:
+            for f, a in grown.items():                   # give back what was grown, so a retry needs no more disk
+                spill.undo_regrow(getattr(self, f), a)
+            raise
+        for f, a in grown.items():
+            setattr(self, f, a)
 
     def add_many(self, k: int) -> np.ndarray:
         if self.n + k > len(self.alive):
@@ -122,12 +132,15 @@ class Band:
     village_since: int = -1
     farming_since: int = -1     # when this people (or the people it split from) first lived mainly by farming
     farm_years: int = 0
+    founded_ev: int = -1        # events recorded before this band was founded: where among the events it began, for
+    #                             the gate's provenance (a group's split leaves no event; Codex 2nd recheck of 046)
 
 
 _NUM = [("cell", np.int32), ("founded", np.int32), ("parent", np.int32), ("leader", np.int64),
         ("store", np.float64), ("last_ratio", np.float64), ("margin", np.float64), ("ended", np.int32),
         ("group", np.int32), ("fold_tick", np.int32), ("group_deaths", np.int64), ("language", np.int32),
-        ("village", np.bool_), ("village_since", np.int32), ("farming_since", np.int32), ("farm_years", np.int32)]
+        ("village", np.bool_), ("village_since", np.int32), ("farming_since", np.int32), ("farm_years", np.int32),
+        ("founded_ev", np.int64)]
 _STR = ["last_move", "mode", "group_name"]
 TRAIL_KEEP = 3
 
@@ -254,7 +267,10 @@ class Bands:
             self.trail[:n] = d["trail"]
             self.trail_n[:n] = d["trail_n"]
             for k in self.col:
-                self.col[k][:n] = d["c_" + k]
+                if "c_" + k in d:
+                    self.col[k][:n] = d["c_" + k]
+                else:                                  # a column added since the save was made
+                    self.col[k][:n] = -1 if k == "founded_ev" else 0
             for k in self.code:
                 self.code[k][:n] = d["s_" + k]
         self.strings = list(strings) or [""]
@@ -292,6 +308,9 @@ class EventStore:
     def __init__(self, events=()):
         import array
         self._offs = array.array("q")    # file position of each cold event, or -1 for one kept as a dict
+        self._kind = array.array("H")    # each cold event's kind, as a number (names in _names): the gates find
+        self._names: list = []           # events of a kind without reading every event (4 December 2026)
+        self._code: dict = {}
         self._keep: dict = {}            # index -> dict, for kinds in KEEP
         self._file = None
         self._end = 0
@@ -310,6 +329,11 @@ class EventStore:
         f.seek(self._end)
         chunk = []
         for x in self._hot[:n]:
+            k = self._code.get(x["kind"])
+            if k is None:
+                k = self._code[x["kind"]] = len(self._names)
+                self._names.append(x["kind"])
+            self._kind.append(k)
             if x["kind"] in self.KEEP:
                 self._keep[len(self._offs)] = x
                 self._offs.append(-1)
@@ -362,6 +386,32 @@ class EventStore:
             pos += len(line)
             yield _json.loads(line)
         yield from list(self._hot)
+
+    def ids_of(self, kinds) -> np.ndarray:
+        """Positions of the events of these kinds, in order, without reading the events (gates/; review 049)."""
+        kinds = set(kinds)
+        codes = [self._code[k] for k in kinds if k in self._code]
+        cold = np.flatnonzero(np.isin(np.frombuffer(self._kind, dtype=np.uint16), codes)) if codes and len(self._kind) \
+            else np.zeros(0, dtype=np.int64)
+        nc = len(self._offs)
+        hot = [nc + i for i, e in enumerate(self._hot) if e["kind"] in kinds]
+        return np.concatenate([cold.astype(np.int64), np.array(hot, dtype=np.int64)])
+
+    def of(self, kinds):
+        """The events of these kinds, in order (each read from its place)."""
+        for i in self.ids_of(kinds).tolist():
+            yield self[i]
+
+    def counts(self) -> dict:
+        """Events of each kind, without reading the events."""
+        out = {}
+        if len(self._kind):
+            for k, n in enumerate(np.bincount(np.frombuffer(self._kind, dtype=np.uint16)).tolist()):
+                if n:
+                    out[self._names[k]] = n
+        for e in self._hot:
+            out[e["kind"]] = out.get(e["kind"], 0) + 1
+        return out
 
     def __bool__(self):
         return len(self) > 0
@@ -473,6 +523,7 @@ class World:
     # ----------------------------------------------------------------- bands
     def new_band(self, cell: int, parent: int = -1, leader: int = -1) -> Band:
         b = Band(self.next_band, int(cell), self.t, parent, leader)
+        b.founded_ev = len(self.events)                   # its place among the events (gate provenance)
         b.trail.append((self.t, int(cell)))
         if parent >= 0:
             b.language = self.bands[parent].language

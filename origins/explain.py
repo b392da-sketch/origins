@@ -110,7 +110,16 @@ def describe(w, ref: dict) -> dict:
     if "band" in ref:
         b = w.bands[int(ref["band"])]
         origin = _fission_of(w, b.id)
-        causes = [{"event": origin}] if origin is not None else [{"event": 0}]
+        if origin is not None:
+            causes = [{"event": origin}]
+        elif b.parent >= 0:            # a group's split leaves no event: follow the parent the band records (Codex
+            causes = [{"note": f"split from {w.band_name(w.bands[b.parent])} in {when(w, b.founded)}. A group's "
+                               f"split is not logged as an event, so why it split (too many people for its land, or "
+                               f"too little food with better land in reach) is not recorded",
+                       "gap": "split reason"},                   # a known gap in the chain (recheck of 048, 1)
+                      {"band": int(b.parent)}]                   # review 048, finding 1: it led to the founding)
+        else:
+            causes = [{"event": 0}]
         return {"title": f"Origin of {w.band_name(b)}", "t": b.founded, "causes": causes, "ref": ref}
     return {"title": "unknown reference", "causes": []}
 
@@ -124,9 +133,13 @@ def _fission_of(w, band_id: int):
     if m < n:                                            # a different (shorter) event store: start again
         n, idx = 0, {}
     if m > n:
-        new = iter(w.events) if n == 0 else (w.events[i] for i in range(n, m))   # read in order from the start
+        if hasattr(w.events, "ids_of"):                  # only the fissions, read where they are (review 049)
+            at = w.events.ids_of(("fission",))
+            new = (w.events[i] for i in at[(at >= n) & (at < m)].tolist())
+        else:
+            new = iter(w.events) if n == 0 else (w.events[i] for i in range(n, m))   # read in order from the start
         for k, e in enumerate(new):
-            if n + k >= m:
+            if e["id"] >= m:
                 break
             if e["kind"] == "fission":
                 idx.setdefault(e["data"].get("new_band"), e["id"])
@@ -273,7 +286,19 @@ def chain(w, ref: dict, depth: int = 5) -> dict:
 GATE_NODES = 50_000_000
 
 
-def resolvable(w, ref: dict, depth: int | None = None, max_nodes: int = 200_000, good: set | None = None) -> bool:
+def _key(r):
+    """A reference's identity in a chain (its known kinds of reference)."""
+    return tuple(sorted((k, str(v)) for k, v in r.items() if k in ("note", "event", "death", "birth", "partnership",
+                                                                   "band", "log")))
+
+
+def has_gap(ref: dict, gaps: set) -> bool:
+    """Whether ref's chain, found resolvable with this set of gaps, passes through a cause known not to be recorded."""
+    return _key(ref) in gaps
+
+
+def resolvable(w, ref: dict, depth: int | None = None, max_nodes: int = 200_000, good: set | None = None,
+               gaps: set | None = None) -> bool:
     """True if every reference in the whole chain points at something that exists, is of a known kind, and the
     chain has no cycle (a reference that leads back to itself explains nothing: Codex review 036, finding 2).
 
@@ -285,13 +310,22 @@ def resolvable(w, ref: dict, depth: int | None = None, max_nodes: int = 200_000,
     returned True has a whole chain that resolves, so later calls need not follow it again (chains through a band
     reach far back into its people's history). With `good`, the answer does not depend on which samples came first:
     no chain fails for its size (the graph is finite and cycles are caught); a traversal beyond GATE_NODES expanded
-    references raises instead of answering (Codex review 036)."""
+    references raises instead of answering (Codex review 036).
+
+    gaps: a set, shared like `good`, of the references whose chains resolve but pass through a step whose cause is
+    known not to be recorded (a cause marked "gap": a group's split, whose reason leaves no event). has_gap(ref, gaps)
+    then says whether ref's own chain does (Codex's second recheck of review 048, finding 1: such chains counted as
+    resolved with nothing to show how many)."""
     p = w.people
+    if gaps is None:                    # shared with `good` (a gate's samples): a chain cached as good keeps its gap
+        gaps = w.__dict__.setdefault("_gate_gaps", set()) if good is not None else set()
     use = good is not None and depth is None
     KNOWN = ("note", "event", "death", "birth", "partnership", "band", "log")
 
-    def key_of(r):
-        return tuple(sorted((k, str(v)) for k, v in r.items() if k in KNOWN))
+    key_of = _key
+
+    def mark():                                            # every chain on the path passes through the gap
+        gaps.update(e[1] for e in stack)
 
     def check(r):
         if not any(k in r for k in KNOWN):
@@ -343,6 +377,8 @@ def resolvable(w, ref: dict, depth: int | None = None, max_nodes: int = 200_000,
             if not check(c):
                 return False
             kc = key_of(c)
+            if c.get("gap") or kc in gaps:
+                mark()
             if kc in on_path and "note" not in c:
                 return False                                # a cycle
             if kc in done or (use and kc in good) or "note" in c:

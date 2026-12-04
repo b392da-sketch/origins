@@ -54,15 +54,24 @@ case "$KIND" in
     ;;   # a failed history is reported at the end, after its siblings' results and checkpoints are kept (review 011)
   *)           python -m gates.$GATE $KIND --worlds $WS ;;
 esac
-mkdir -p out
-if ls gates/results_$GATE/*.json >/dev/null 2>&1; then
-  cp gates/results_$GATE/*.json out/
-fi
-# a finished history leaves no checkpoint; an unfinished one keeps its checkpoint for the next stage
+# a finished history's record and the files beside it go to out/ and evidence/ only if each reads whole, and each copy
+# is checked against the size and sha256 the record names (gates/companions.py: Codex review 049, finding 2, and its
+# recheck, finding 1); a history that fails this has nothing in out/, so it keeps its checkpoint below
+mkdir -p out evidence
+python3 -m gates.companions stage gates/results_$GATE out evidence || FAIL=1
+for F in gates/results_$GATE/*.json; do                   # any other result of the job (not a history's record)
+  [ -f "$F" ] || continue
+  case "$(basename "$F")" in run_w*_s*.json) ;; *) cp "$F" out/ || FAIL=1 ;; esac
+done
+# a finished history (its record staged in out/) leaves no checkpoint for the next stage: its checkpoint is moved to
+# $CKPT_DONE, which the workflow restores if the evidence artifact fails to upload (Codex's recheck of review 049,
+# finding 1); an unfinished one keeps its checkpoint for the next stage
+CKPT_DONE=${CKPT_DONE:-${CKPT}_done}
+mkdir -p "$CKPT_DONE"
 for J in ${JOBS//,/ }; do
   W=${J%%:*}; R=${J##*:}
-  if ls gates/results_$GATE/run_w${W}_s${R}${TAG}[._]*json >/dev/null 2>&1 || [ -f gates/results_$GATE/run_w${W}_s${R}${TAG}.json ]; then
-    rm -f "$CKPT"/w${W}_s${R}${TAG}.*
+  if ls out/run_w${W}_s${R}${TAG}[._]*json >/dev/null 2>&1 || [ -f out/run_w${W}_s${R}${TAG}.json ]; then
+    mv -f "$CKPT"/w${W}_s${R}${TAG}.* "$CKPT_DONE"/ 2>/dev/null || true
   else
     echo "history $J not finished within this job's time; checkpoint kept for the next job"
     if [ "${FINAL_STAGE:-0}" = 1 ] && [ -f "$CKPT"/w${W}_s${R}${TAG}.json ]; then

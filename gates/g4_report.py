@@ -13,6 +13,7 @@ review 034).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +24,7 @@ from origins import params as _P
 MOST = 2 / 3                    # "most histories" (Ben, 21 November 2026)
 MIN_COVERAGE = 0.5              # a check is measured only if at least half the histories can measure it (Ben, 21 Nov)
 KNOCK_SHARE = 0.5               # check 6: the knock-out's median below this share of the main arm's (Ben, 21 Nov 2026)
-PERSIST_YEARS = 10              # check 10 (Ben, 21 November 2026)
+from gates.g3 import SPELL_PERSIST_YEARS as PERSIST_YEARS   # noqa: E402 (check 10: Ben, 21 November 2026)
 from gates.g3 import SPELL_HERDERS as HERDERS, SPELL_AROUND as AROUND   # noqa: E402 (counted in the record)
 CENSUS_YEARS = 100
 DZ_RETIRE = _P.DZ_RETIRE_YEARS  # for the text (Ben, 21 November 2026)
@@ -31,8 +32,97 @@ REQUIRED_CHAINS = ("invention", "loss", "adoption", "goods arrival", "gift excha
                    "new disease", "outbreak", "land and hunger", "land and moves", "place name")
 
 
+def _read(f: Path):
+    """One result, plain or as published compressed (results over 90 MiB are gzipped: Codex review 049, finding 4),
+    its polity rows held as a table (_table) and its other long lists of rows on disk until read (_OnDisk)."""
+    if f.name.endswith(".gz"):
+        import gzip
+        with gzip.open(f, "rt") as g:
+            return _on_disk(_table(json.load(g)))
+    return _on_disk(_table(json.loads(f.read_text())))
+
+
+def _table(r):
+    """The record's polity rows as a table that reads back as the same rows (origins/sim/polity.py PolityLog: whole
+    numbers as int, load and capacity as float, rows of 10 values kept at 10), rather than lists: the largest part of
+    a planet-4 record once read, 147 MB as lists at year 11,113 (Codex review 049, finding 1: the report holds every
+    record at once)."""
+    rows = r.get("polity_log")
+    if not isinstance(rows, list) or len(rows) < 1000 or any(len(x) not in (10, 12) for x in rows):
+        return r
+    from origins.sim.polity import PolityLog as PL
+    wd = np.fromiter((len(x) for x in rows), dtype=np.int8, count=len(rows))
+    full = [x if len(x) == 12 else x + [0, 0] for x in rows]
+
+    def ints():
+        return np.array([[x[k] for k in PL.INTS] for x in full], dtype=np.int64)
+
+    def floats():
+        return np.array([[x[k] for k in PL.FLOATS] for x in full], dtype=np.float64)
+    t = PL.from_arrays(ints, floats, wd)
+    if any(a != b for a, b in zip(t, rows)):              # (a row that a table cannot hold exactly stays a list)
+        return r
+    r["polity_log"] = t
+    return r
+
+
+ON_DISK_ROWS = 50_000          # parts with more rows than this wait on disk until read (_OnDisk)
+
+
+class _OnDisk:
+    """A long list of rows from a record, kept in a file until it is read: iterating reads it whole each time, and
+    nothing of it stays in memory between readings (Codex review 049, finding 1: the report holds all 100 records
+    while each check reads one part of each in turn). The report only iterates these parts (and asks their length);
+    shorter parts, and parts read as arrays (spec_log, gini_log), stay in memory."""
+
+    def __init__(self, rows):
+        import pickle
+        import tempfile
+        global _DISK
+        if _DISK is None:
+            import atexit
+            import shutil
+            _DISK = tempfile.mkdtemp(prefix="origins-report-")
+            atexit.register(shutil.rmtree, _DISK, True)
+        fd, self.path = tempfile.mkstemp(dir=_DISK, suffix=".pkl")
+        with os.fdopen(fd, "wb") as f:
+            pickle.dump(rows, f, protocol=pickle.HIGHEST_PROTOCOL)
+        self.n = len(rows)
+
+    def __len__(self):
+        return self.n
+
+    def __bool__(self):
+        return self.n > 0
+
+    def __iter__(self):
+        import pickle
+        with open(self.path, "rb") as f:
+            rows = pickle.load(f)
+        yield from rows
+
+
+_DISK = None
+
+
+def _on_disk(r):
+    """The record with its long lists of rows on disk (_OnDisk)."""
+    for k, v in list(r.items()):
+        if isinstance(v, list) and len(v) > ON_DISK_ROWS and k not in ("spec_log", "gini_log", "demog"):
+            r[k] = _OnDisk(v)
+    return r
+
+
+def _files(out: Path):
+    """The records: run_w<planet>_s<seed>[_<arm>].json, or .json.gz as published; not the files beside a record
+    (<record>.detail.json.gz, <record>.<array>.npz: Codex review 049, finding 3)."""
+    import re
+    pat = re.compile(r"run_w\d+_s\d+(_[a-z0-9]+)?\.json(\.gz)?")
+    return sorted(f for f in out.glob("run_w*_s*.json*") if pat.fullmatch(f.name))
+
+
 def _load(out: Path):
-    return [json.loads(f.read_text()) for f in sorted(out.glob("run_w*_s*.json"))]
+    return [_read(f) for f in _files(out)]
 
 
 def _med(x):
@@ -55,13 +145,33 @@ def _rows(r):
     return [row for row in r.get("census", []) if row[-1] is True and row[0] + CENSUS_YEARS <= end]
 
 
+def _by_century(r):
+    """({(band, century): inventions}, {(band, century): practised losses}): from the record's counts for the
+    band-centuries its census covers (gates/g4.py census_counts; Codex review 049, finding 3), or from the rows of
+    older records."""
+    if "census_counts" in r:
+        inv, lost = {}, {}
+        for y, b, ni, nl in r["census_counts"]:
+            if ni:
+                inv[(b, y)] = ni
+            if nl:
+                lost[(b, y)] = nl
+        return inv, lost
+    inv, lost = {}, {}
+    for y, b, t in r.get("inventions_by_band", []):
+        inv[(b, (y // CENSUS_YEARS) * CENSUS_YEARS)] = inv.get((b, (y // CENSUS_YEARS) * CENSUS_YEARS), 0) + 1
+    for y, b, t, practised, _c in r.get("losses_by_band", []):
+        if practised:
+            key = (b, (y // CENSUS_YEARS) * CENSUS_YEARS)
+            lost[key] = lost.get(key, 0) + 1
+    return inv, lost
+
+
 def invention_rho(r, col):
     """Spearman over whole band-centuries: inventions in the century against census column col (3 connected people,
     5 mean need of what it could invent); foragers and farmers apart (farm share 0.5). Rows with nothing it could
     invent are left out."""
-    inv = {}
-    for y, b, t in r.get("inventions_by_band", []):
-        inv[(b, (y // CENSUS_YEARS) * CENSUS_YEARS)] = inv.get((b, (y // CENSUS_YEARS) * CENSUS_YEARS), 0) + 1
+    inv = _by_century(r)[0]
     xs, ys, farm = [], [], []
     for row in _rows(r):
         if row[6] <= 0 or row[col] is None:
@@ -80,11 +190,7 @@ def loss_by_reach(r):
     """Henrich-kind losses (practised, for want of skill) per whole band-century, by fifth of connected people (equal
     counts; empty fifths dropped), and the change in techniques known against the change in connected people
     between consecutive censuses of the same band (knowledge falls where contact falls)."""
-    lost = {}
-    for y, b, t, practised, _c in r.get("losses_by_band", []):
-        if practised:
-            key = (b, (y // CENSUS_YEARS) * CENSUS_YEARS)
-            lost[key] = lost.get(key, 0) + 1
+    lost = _by_century(r)[1]
     rows = _rows(r)
     if len(rows) < 50:
         return None, float("nan"), float("nan"), 0
@@ -111,6 +217,7 @@ def loss_by_reach(r):
 # not written and parsed again (Codex review 037, finding 3)
 G4_ONLY = ("census", "census_fields", "chains", "chains_fields", "first_adoptions", "first_adoptions_fields",
            "first_invention", "goods_falloff", "help_by_year", "help_fields", "inventions_by_band", "land_cells",
+           "census_counts", "census_counts_fields", "disease_contact", "disease_spell_tally",
            "land_cells_fields", "land_events", "land_exposure", "learned_share", "learned_share_fields",
            "losses_by_band", "writing_log", "writing_inventions")
 
@@ -143,10 +250,83 @@ def roster(out: Path, recs):
 INCOMPLETE = {"flag": False}
 
 
+def _ident(r):
+    return f"w{r['world_seed']}_s{r['run_seed']}" + (f"_{r['arm']}" if r.get("arm") else "")
+
+
+def select(recs, exp):
+    """The completed records the checks use: one per history, and, with a request, only requested histories (Codex
+    review 046, finding 5: a duplicate or an unrequested record was counted beside a roster that said all was well).
+    Returns (records, duplicated names, unrequested names)."""
+    done = [r for r in recs if r.get("status") == "completed"]
+    seen, dup = {}, set()
+    for r in done:
+        k = _ident(r)
+        if k in seen:
+            dup.add(k)
+        seen.setdefault(k, r)
+    extra = sorted(k for k in seen if exp is not None and k not in exp)
+    keep = [r for k, r in seen.items() if k not in dup and (exp is None or k in exp)]
+    return keep, sorted(dup), extra
+
+
+def goods_flag(r, rf=None):
+    """Check 7's goods half for one history: every good whose source the planet has must be measured (five distances
+    or more and a defined correlation) and fall with distance; otherwise unmeasured, not failed or passed (Codex
+    review 046, finding 4)."""
+    fo = r.get("goods_falloff", {})
+    ok_goods = []
+    for g in r.get("goods_sources", ["fine_stone", "salt", "shell"]):
+        b = fo.get(g)
+        x = _spearman([int(k) for k in b], [b[k][1] for k in b]) if b and len(b) >= 5 else float("nan")
+        if not np.isnan(x) and rf is not None:
+            rf.setdefault(g, []).append(x)
+        ok_goods.append(None if np.isnan(x) else x < 0)
+    return all(ok_goods) if ok_goods and None not in ok_goods else None
+
+
+def land_flag(r, det=None):
+    """Check 9 for one history: yields, game and (where any dry land was irrigated) salt all measured and in the
+    expected direction, and land-linked hunger and moves or abandoned fields; otherwise unmeasured (review 046, 4)."""
+    cells = r.get("land_cells", [])
+    if not cells:
+        return None
+    # fields: 0 cell, 1 lived, 2 fertility, 3 salt, 4 slow game, 5 fast game, 6 forest, 7 crop factor first,
+    # 8 last, 9 years cropped, 10 years irrigated, 11 village years, 12 unbroken, 13 hunting pressure,
+    # 14 years hunted, 15 rain
+
+    def sign(x, positive):                     # an undefined correlation is unmeasured, not a failure
+        return None if np.isnan(x) else (x > 0 if positive else x < 0)
+    crop = [c for c in cells if c[9] >= 20 and c[7] is not None]
+    y_ok = None
+    if len(crop) >= 10:
+        y_s = sign(_spearman([c[9] for c in crop], [c[8] for c in crop]), False)
+        y_ok = None if y_s is None else bool(y_s and np.mean([c[8] < c[7] for c in crop]) > 0.5)
+    dry = [c for c in cells if c[10] > 0 and c[15] < 500]
+    s_ok = sign(_spearman([c[10] for c in dry], [c[3] for c in dry]), True) if len(dry) >= 5 else None
+    hunted = [c for c in cells if c[13] is not None and c[14] >= 20]
+    g_ok = sign(_spearman([c[13] for c in hunted], [c[4] for c in hunted]), False) if len(hunted) >= 10 else None
+    ev = r.get("land_events", {})
+    happened = ev.get("land_hunger", 0) > 0 and (ev.get("land_move", 0) + ev.get("land_abandoned", 0)) > 0
+    if det is not None:
+        det["yield"].append(y_ok)
+        det["salt"].append(s_ok)
+        det["game"].append(g_ok)
+    # salt is required where any dry land was irrigated: too few such cells leave the history unmeasured (one dry
+    # irrigated cell had passed with salt "in 0 of 0")
+    if y_ok is None or g_ok is None or (dry and s_ok is None):
+        return None
+    return bool(y_ok and g_ok and (s_ok if dry else True) and happened)
+
+
 def report(out: Path) -> str:
     recs = _load(out)
     exp, missing, inc = roster(out, recs)
-    allr = [r for r in recs if r.get("status") == "completed"]
+    allr, dup, extra = select(recs, None if exp is None else set(exp))
+    # a requested history recorded twice is not counted: the gate is incomplete; an unrequested one is only left out
+    # (Codex recheck of review 046, finding 4)
+    dup_req = [k for k in dup if exp is None or k in set(exp)]
+    missing = sorted(set(missing) | set(dup_req))
     del recs
     runs = [r for r in allr if not r.get("arm")]
     arms = {}
@@ -166,6 +346,10 @@ def report(out: Path) -> str:
             + ". The checks below cover only the completed histories and are not a gate verdict.\n")
     else:
         add(f"Roster: all {len(exp)} requested histories completed.\n")
+    if dup_req:
+        add(f"**Recorded more than once, left out and counted as missing:** {', '.join(dup_req)}.\n")
+    if extra:
+        add(f"**Not in the request, left out:** {', '.join(extra)}.\n")
     add(f"Main histories: {n} on {len(sorted({r['world_seed'] for r in runs}))} planets. Arms: "
         + (", ".join(f"{a} {len(v)}" for a, v in sorted(arms.items())) or "none")
         + ". All rates are tunable starting values (origins/params.py), not measurements.\n")
@@ -254,15 +438,20 @@ def report(out: Path) -> str:
 
     # 6 knock-out (finding 5): the approved rule on all histories, and the paired change as a robustness check
     knock = arms.get("nopop", [])
-    mk = _med([invention_rho(r, 3)[0] for r in knock])
+    rk6 = [invention_rho(r, 3)[0] for r in knock]
+    meask = [x for x in rk6 if not np.isnan(x)]
+    mk = _med(meask)
     pair = {(r["world_seed"], r["run_seed"]): invention_rho(r, 3)[0] for r in runs}
-    diffs = [invention_rho(r, 3)[0] - pair[(r["world_seed"], r["run_seed"])] for r in knock
+    diffs = [x - pair[(r["world_seed"], r["run_seed"])] for r, x in zip(knock, rk6)
              if (r["world_seed"], r["run_seed"]) in pair]
+    diffs = [d for d in diffs if not np.isnan(d)]          # pairs with both sides defined (Codex review 046, 4)
     ok6 = None
-    if knock and not np.isnan(mk) and not np.isnan(m2):
+    # each arm measured in at least half its histories, as for every check (review 046, finding 4)
+    if knock and ok2 is not None and len(meask) >= MIN_COVERAGE * len(knock):
         ok6 = bool(m2 > 0 and mk < KNOCK_SHARE * m2)
     checks.append(("6. Knock-out: no population effect", ok6,
-                   (f"check 2's median with the population term off: {mk:.2f} ({len(knock)} histories), against "
+                   (f"check 2's median with the population term off: {mk:.2f} (measurable in {len(meask)} of "
+                    f"{len(knock)} histories), against "
                     f"{m2:.2f} with it (pass: below half, and the main arm's median positive); paired change on the "
                     f"same planet and seed: median {_med(diffs):+.2f} over {len(diffs)} pairs") if knock
                    else "no knock-out histories"))
@@ -270,16 +459,7 @@ def report(out: Path) -> str:
     # 7 trade follows supply and distance (finding 7)
     fl, hl, rf, rh = [], [], {}, []
     for r in runs:
-        fo = r.get("goods_falloff", {})
-        ok_goods = []
-        for g in ("fine_stone", "salt", "shell"):
-            b = fo.get(g)
-            if not b or len(b) < 4:
-                continue
-            x = _spearman([int(k) for k in b], [b[k][1] for k in b])
-            rf.setdefault(g, []).append(x)
-            ok_goods.append(x < 0)
-        fl.append(all(ok_goods) if ok_goods else None)
+        fl.append(goods_flag(r, rf))
         h = r.get("help_by_year", {})
         ys = [y for y, v in h.items() if v[0] > 0]                     # years with any band holding partners
         if len(ys) >= 20:
@@ -294,7 +474,8 @@ def report(out: Path) -> str:
     okh, th = _verdict(hl, n)
     ok7 = None if okf is None or okh is None else (okf and okh)
     checks.append(("7. Trade follows supply and distance", ok7,
-                   f"fine stone, salt and shell per person all fall with cell steps from their sources in {tf} "
+                   f"fine stone, salt and shell per person all fall with cell steps from their sources (each good "
+                   f"whose source the planet has, measured at 5+ distances) in {tf} "
                    f"(median Spearman: " + ", ".join(f"{g} {_med(v):.2f}" for g, v in rf.items())
                    + f"); among bands with partners, food given per band-season rises with the share short before "
                    f"help, year by year (zero years kept), in {th} (median Spearman {_med(rh):.2f}) (pass: both, most)"))
@@ -308,30 +489,7 @@ def report(out: Path) -> str:
     # 9 the land answers back (finding 3), as exposure, not cause (Ben, 20 November 2026)
     fl9, det = [], {"yield": [], "salt": [], "game": []}
     for r in runs:
-        cells = r.get("land_cells", [])
-        if not cells:
-            fl9.append(None)
-            continue
-        # fields: 0 cell, 1 lived, 2 fertility, 3 salt, 4 slow game, 5 fast game, 6 forest, 7 crop factor first,
-        # 8 last, 9 years cropped, 10 years irrigated, 11 village years, 12 unbroken, 13 hunting pressure,
-        # 14 years hunted, 15 rain
-        crop = [c for c in cells if c[9] >= 20 and c[7] is not None]
-        y_ok = (_spearman([c[9] for c in crop], [c[8] for c in crop]) < 0
-                and np.mean([c[8] < c[7] for c in crop]) > 0.5) if len(crop) >= 10 else None
-        dry = [c for c in cells if c[10] > 0 and c[15] < 500]
-        s_ok = (_spearman([c[10] for c in dry], [c[3] for c in dry]) > 0) if len(dry) >= 5 else None
-        hunted = [c for c in cells if c[13] is not None and c[14] >= 20]
-        g_ok = (_spearman([c[13] for c in hunted], [c[4] for c in hunted]) < 0) if len(hunted) >= 10 else None
-        ev = r.get("land_events", {})
-        happened = ev.get("land_hunger", 0) > 0 and (ev.get("land_move", 0) + ev.get("land_abandoned", 0)) > 0
-        parts = [p for p in (y_ok, g_ok) if p is not None]
-        if len(parts) < 2:
-            fl9.append(None)
-        else:
-            fl9.append(all(parts) and (s_ok is not False) and happened)
-        det["yield"].append(y_ok)
-        det["salt"].append(s_ok)
-        det["game"].append(g_ok)
+        fl9.append(land_flag(r, det))
     ok9, t9 = _verdict(fl9, n)
     cnt = lambda v: f"{sum(1 for x in v if x)} of {sum(1 for x in v if x is not None)}"   # noqa: E731
     checks.append(("9. The land answers back", ok9,
@@ -346,50 +504,37 @@ def report(out: Path) -> str:
     fc = {"never": [0.0, 0.0], "recent": [0.0, 0.0], "long ago": [0.0, 0.0]}
     mixed = {"never": [0.0, 0.0], "met": [0.0, 0.0]}
     meas10 = 0
+    meas10c = 0                                          # histories with first-contact evidence (review 046, 4)
+    meas10p = meas10f = 0                                # with persistent spells; with finished wild or small spells
+    from gates.g3 import spell_tally
     for r in runs:
-        spells = r.get("disease_spells", [])
-        periods = {}                                     # slot -> [(first year, end year, host)] (slots reused: review 037)
-        for i, d in enumerate(r.get("diseases", [])):
-            periods.setdefault(d.get("id", i), []).append((d.get("year", 0), 10 ** 9, d.get("host")))
-        for d in r.get("diseases_retired", []):
-            periods.setdefault(d.get("id"), []).append((d.get("year", 0), d.get("retired", 10 ** 9), d.get("host")))
-        host_of = lambda slot, y: next((h for a, b, h in periods.get(slot, []) if a <= y < b), None)   # noqa: E731
-        end = r.get("end_year", 10 ** 9)
-        if spells:
-            meas10 += 1
-        for sp in spells:
-            d, cell, y0, y1, yrs = sp[:5]
-            if len(sp) == 7:                              # records before review 037: a pair per spell-year
-                yearly = sp[6]
-                dense = sum(1 for h, around in yearly if h >= HERDERS and around >= AROUND)
-                around0 = yearly[0][1] if yearly else None
-            else:                                         # counted when the record was built (gates/g3.py)
-                dense, around0 = sp[6], sp[7]
-            open_end = y1 >= end - 1
-            if yrs >= PERSIST_YEARS:
-                p_years += yrs
-                p_dense += dense
-            wild = host_of(d, y0) == "wild"
-            small = around0 is not None and around0 < AROUND
-            if (wild or small) and not open_end:
-                n_wild += 1
-                short_wild += yrs < PERSIST_YEARS
+        # summed when the record was built (gates/g3.py spell_tally; Codex review 049, finding 3), or here from the
+        # spells of older records
+        st = r.get("disease_spell_tally") or spell_tally(r, list(r.get("disease_spells", [])), r.get("end_year", 10 ** 9))
+        p_years += st["p_years"]
+        p_dense += st["p_dense"]
+        n_wild += st["n_wild"]
+        short_wild += st["short_wild"]
+        has_persist, has_fade, spells = st["persist"], st["fade"], st["spells"]
+        meas10p += has_persist                           # each comparison's own evidence (recheck of 046, finding 3)
+        meas10f += has_fade
+        meas10 += bool(spells)
         f = r.get("disease_log_fields", [])
         if len(f) != 17:
             continue
         # 3 how (2 = contact), 5 source's years of unbroken circulation, 8/9 never met, 10/11 within a generation,
-        # 12/13 longer ago or unknown
-        for row in r.get("disease_log", []):
-            if row[3] != 2 or row[5] < 25:
-                continue
-            for key, (pi, di) in {"never": (8, 9), "recent": (10, 11), "long ago": (12, 13)}.items():
-                fc[key][0] += max(row[pi], 0)
-                fc[key][1] += max(row[di], 0)
-            if row[8] > 0 and (row[10] + row[12]) > 0:                  # the same arrival reached both
-                mixed["never"][0] += row[8]
-                mixed["never"][1] += max(row[9], 0)
-                mixed["met"][0] += row[10] + row[12]
-                mixed["met"][1] += max(row[11], 0) + max(row[13], 0)
+        # 12/13 longer ago or unknown: summed when the record is built (gates/g3.py contact_tally; Codex review 049,
+        # finding 3), or here from the rows of older records
+        from gates.g3 import contact_tally
+        ct = r.get("disease_contact") or contact_tally(list(r.get("disease_log", [])))
+        for key in ("never", "recent", "long ago"):
+            fc[key][0] += ct[key][0]
+            fc[key][1] += ct[key][1]
+        for key in ("never", "met"):
+            mixed[key][0] += ct[f"mixed {key}"][0]
+            mixed[key][1] += ct[f"mixed {key}"][1]
+        contact_here = ct["reached both"]
+        meas10c += contact_here
     rate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in fc.items()}
     mrate = {k: (v[1] / v[0] if v[0] > 0 else float("nan")) for k, v in mixed.items()}
     share = p_dense / p_years if p_years else float("nan")
@@ -399,7 +544,8 @@ def report(out: Path) -> str:
     half2 = None
     if not np.isnan(rate["never"]) and any(not np.isnan(x) for x in others) and not any(np.isnan(x) for x in mrate.values()):
         half2 = rate["never"] > max(x for x in others if not np.isnan(x)) and mrate["never"] > mrate["met"]
-    ok10 = None if half1 is None or half2 is None or meas10 < MIN_COVERAGE * n else (half1 and half2)
+    ok10 = None if half1 is None or half2 is None or min(meas10p, meas10f, meas10c) < MIN_COVERAGE * n \
+        else (half1 and half2)
     checks.append(("10. Diseases from animals", ok10,
                    f"of the spell-years of diseases circulating {PERSIST_YEARS}+ years on a cell, {share:.0%} had "
                    f"{HERDERS}+ herders on the cell and {AROUND:,}+ people around; of finished wild-origin or "
@@ -407,7 +553,8 @@ def report(out: Path) -> str:
                    f"(a source circulating 25+ years), deaths per person: never met {rate['never']:.3f}, met within a "
                    f"generation {rate['recent']:.3f}, longer ago {rate['long ago']:.3f}; in arrivals reaching both, "
                    f"never met {mrate['never']:.3f} against met {mrate['met']:.3f}. Spells with diseases in {meas10} of "
-                   f"{n} histories. Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
+                   f"{n} histories: persistent spells in {meas10p}, finished wild or small spells in {meas10f}, first "
+                   f"contact reaching both the never-met and the met in {meas10c} (each needs at least half). Disease slots: {sum(r.get('disease_counts', {}).get('dz_retired', 0) for r in runs)} "
                    f"reused after a disease left people for {DZ_RETIRE} years; new starts blocked because all slots "
                    f"held a disease: {sum(r.get('disease_counts', {}).get('dz_blocked_starts', 0) for r in runs)} in "
                    f"{sum(1 for r in runs if r.get('disease_counts', {}).get('dz_blocked_starts', 0))} histories "
@@ -418,15 +565,23 @@ def report(out: Path) -> str:
     tot = {}
     for r in allr:
         for k, v in r.get("chains", {}).items():
-            t = tot.setdefault(k, [0, 0, 0])
-            for i in range(3):
+            t = tot.setdefault(k, [0, 0, 0, 0])
+            for i in range(min(4, len(v))):
                 t[i] += v[i]
+    gapped = sum(v[3] for v in tot.values())
+    old = any(len(v) < 4 for r in allr for v in r.get("chains", {}).values())
     absent = [k for k in REQUIRED_CHAINS if tot.get(k, [0])[0] == 0]
     bad = {k: v for k, v in tot.items() if v[1] != v[2]}
     ok11 = False if bad else (None if absent else bool(tot))
     checks.append(("11. Traceable", ok11,
-                   "; ".join(f"{k}: {v[2]:,} of {v[1]:,} sampled resolve ({v[0]:,} events)" for k, v in sorted(tot.items()))
-                   + (f". Never happened in any history: {', '.join(absent)}" if absent else "")))
+                   "; ".join(f"{k}: {v[2]:,} of {v[1]:,} sampled resolve ({v[0]:,} events"
+                             + (f"; {v[3]:,} through a group's split whose reason is not recorded" if v[3] else "")
+                             + ")" for k, v in sorted(tot.items()))
+                   + (f". Never happened in any history: {', '.join(absent)}" if absent else "")
+                   + (f". Chains resolving only through a group's split whose reason is not recorded (the split names "
+                      f"its parent): {gapped:,} of {sum(v[1] for v in tot.values()):,} sampled (Codex's second recheck "
+                      f"of review 048, finding 1)" if not old else ". Chains through an unrecorded split: not counted "
+                      "in records from before 4 December 2026")))
 
     # 12 variation: which, where and when; 13 speed
     first = {}
@@ -441,8 +596,9 @@ def report(out: Path) -> str:
     secs = [r["seconds"] for r in allr]
     recs = [r.get("record_seconds", 0) for r in allr]
     checks.append(("13. Speed (no mark)", None,
-                   f"simulation {min(secs) / 3600:.1f}–{max(secs) / 3600:.1f} h per history (median "
-                   f"{np.median(secs) / 3600:.1f} h); building the record {max(recs) / 60:.0f} min at most"))
+                   f"worker time {min(secs) / 3600:.1f}–{max(secs) / 3600:.1f} h per history (median "
+                   f"{np.median(secs) / 3600:.1f} h; simulating, plus saving and restoring between stages); building "
+                   f"the record {max(recs) / 60:.0f} min at most (before writing it; Codex review 049, finding 5)"))
     add("| Check | Result | Evidence |")
     add("|---|---|---|")
     for name, ok, ev in checks:
@@ -493,6 +649,7 @@ def report(out: Path) -> str:
         f"historically 2.7–3.1 millennia (Borcan, Olsson & Putterman 2021)")
     # writing against tenure (finding 8): each polity's years at tier 2+, and whether its seat practised writing then
     ten, wr = [], []
+    censored = [0]
     for r in runs:
         rows = r.get("polity_log", [])
         if not rows:
@@ -505,7 +662,15 @@ def report(out: Path) -> str:
         for row in r.get("writing_log", []):
             if row[4] and row[7]:
                 practised.setdefault(row[2], set()).add(row[0])
+        cov = r.get("polity_log_coverage", {})
+        first_kept = cov.get("from_year") if cov.get("truncated") else None
+        seen_from = {}
+        for row in rows:
+            seen_from[row[1]] = min(seen_from.get(row[1], row[0]), row[0])
         for pid, ys in tier.items():
+            if first_kept is not None and seen_from.get(pid) == first_kept:
+                censored[0] += 1           # its earlier years were cut from the log: left out, not binned short
+                continue                   # (Codex recheck of review 046, finding 1)
             ten.append(len(ys) * 10)
             wr.append(bool(practised.get(pid, set()) & ys))
     cut = [r for r in runs if r.get("polity_log_coverage", {}).get("truncated")]
@@ -516,9 +681,9 @@ def report(out: Path) -> str:
             + "; ".join(f"{a}–{b if b < 10 ** 9 else ''} years: {int(wr[(ten >= a) & (ten < b)].sum())} of "
                         f"{int(((ten >= a) & (ten < b)).sum())} practised writing at the seat"
                         for a, b in bins)
-            + (f". **The polity log was cut to its newest 3,000,000 rows in {len(cut)} of {len(runs)} histories** "
-               f"(earliest kept year: " + ", ".join(f"w{r['world_seed']}s{r['run_seed']} {r['polity_log_coverage']['from_year']:,}"
-                                                     for r in cut) + "); tenure there is counted from that year"
+            + (f". **The polity log was cut in {len(cut)} of {len(runs)} histories** (earliest kept year: "
+               + ", ".join(f"w{r['world_seed']}s{r['run_seed']} {r['polity_log_coverage']['from_year']:,}" for r in cut)
+               + f"); {censored[0]} polities seen from that year, whose earlier years are missing, are left out"
                if cut else "; the polity log is whole in every history"))
     # M1's carried-forward items (Ben, 21 November 2026)
     cs, ss = [], []

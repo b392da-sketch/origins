@@ -206,45 +206,260 @@ def _steps(w, sources) -> np.ndarray:
     return d
 
 
+def _splits(w):
+    """Every band founded by a split, as (place among the events, tick founded, band, parent), the place being the
+    number of events recorded before it (-1 in saves from before 3 December 2026), in order. Group-mode splits leave
+    no event (Codex review 046, finding 3), so the bands themselves are read, living and packed."""
+    B = getattr(w, "bands", None)
+    if B is None:                                    # (an events-only stand-in, as in the tests)
+        return []
+    n = int(w.next_band)
+    founded = np.full(n, -1, dtype=np.int64)
+    parent = np.full(n, -1, dtype=np.int64)
+    at = np.full(n, -1, dtype=np.int64)
+    k = min(n, B.cap)
+    if k:
+        pk = B.packed[:k]
+        founded[:k][pk] = B.col["founded"][:k][pk]
+        parent[:k][pk] = B.col["parent"][:k][pk]
+        if "founded_ev" in B.col:
+            at[:k][pk] = B.col["founded_ev"][:k][pk]
+    for i, b in B.live.items():
+        if i < n:
+            founded[i], parent[i], at[i] = b.founded, b.parent, getattr(b, "founded_ev", -1)
+    ids = np.nonzero(parent >= 0)[0]
+    o = np.lexsort((ids, founded[ids], at[ids]))
+    return [(int(at[i]), int(founded[i]), int(i), int(parent[i])) for i in ids[o]]
+
+
+def census_counts(census, inv, lost):
+    """For each band-century the census covers ([year, band] of its rows), the inventions and practised losses in
+    that century, where either is not zero: [year, band, inventions, losses]. What G4a's checks 3 and 5 read from the
+    rows (gates/g4_report.py), so the record need not carry every row (Codex review 049, finding 3)."""
+    C = 100                                          # (g4_report.CENSUS_YEARS)
+    keys = {(int(row[1]), int(row[0])) for row in census}
+    ni, nl = {}, {}
+    for y, b, t in inv:
+        k = (b, (y // C) * C)
+        if k in keys:
+            ni[k] = ni.get(k, 0) + 1
+    for y, b, t, practised, _c in lost:
+        k = (b, (y // C) * C)
+        if practised and k in keys:
+            nl[k] = nl.get(k, 0) + 1
+    return [[y, b, ni.get((b, y), 0), nl.get((b, y), 0)] for b, y in sorted(set(ni) | set(nl), key=lambda k: (k[1], k[0]))]
+
+
+TRANS_KINDS = ("fission", "invention", "technique_adopted", "technique_lost", "technique_recovered")
+_HOW = (None, "own", "others")
+
+
+class _Holdings:
+    """Each band's record of each technique, as arrays rather than a dict of lists per band (Codex review 049,
+    finding 3: at year 11,113 the dicts took about 4 GB). A band is "held" once it has had any record, as a key of
+    the dict was: a daughter takes her mother's records only if the mother is held and she is not. Read back as
+    the dict was: hold[band] -> {technique: [how, steps]}, steps None where a source's own steps were unknown."""
+
+    def __init__(self, nb, keys):
+        self.keys = list(keys)
+        self.col = {k: i for i, k in enumerate(self.keys)}
+        shape = (max(int(nb), 1), len(self.keys))
+        self.how = np.zeros(shape, dtype=np.int8)          # 0 none, 1 own, 2 others
+        self.steps = np.full(shape, -1, dtype=np.int16)    # -1: not known (None); widened if steps grow past
+        self.lhow = np.zeros(shape, dtype=np.int8)         # int16 (5 million bands at year 11,113: review 049)
+        self.lsteps = np.full(shape, -1, dtype=np.int16)    # the record set aside by a loss
+        self.seen = np.zeros(shape, dtype=bool)            # adopted at least once
+        self.held = np.zeros(shape[0], dtype=bool)
+
+    def _fit(self, b, t=None):
+        """(row, column), growing the arrays for a band or technique not yet seen."""
+        c = None
+        if t is not None:
+            c = self.col.get(t)
+            if c is None:
+                c = self.col[t] = len(self.keys)
+                self.keys.append(t)
+        rows, cols = self.how.shape
+        if b >= rows or (c is not None and c >= cols):
+            r2, c2 = max(rows, 2 * rows if b >= rows else rows, b + 1), max(cols, len(self.keys))
+            for name, fill in (("how", 0), ("steps", -1), ("lhow", 0), ("lsteps", -1), ("seen", False)):
+                a = getattr(self, name)
+                g = np.full((r2, c2), fill, dtype=a.dtype)
+                g[:rows, :cols] = a
+                setattr(self, name, g)
+            h = np.zeros(r2, dtype=bool)
+            h[:rows] = self.held
+            self.held = h
+        return b, c
+
+    def __contains__(self, b):
+        return 0 <= b < len(self.held) and bool(self.held[b])
+
+    def record(self, b, t):
+        if b not in self:
+            return None
+        c = self.col.get(t)
+        if c is None or not self.how[b, c]:
+            return None
+        s = int(self.steps[b, c])
+        return [_HOW[self.how[b, c]], None if s < 0 else s]
+
+    def put(self, b, t, how, steps):
+        b, c = self._fit(b, t)
+        self.held[b] = True
+        self.how[b, c] = _HOW.index(how)
+        if steps is not None and steps > np.iinfo(self.steps.dtype).max:
+            self.steps, self.lsteps = self.steps.astype(np.int64), self.lsteps.astype(np.int64)
+        self.steps[b, c] = -1 if steps is None else steps
+
+    def copy(self, child, mother):
+        """The daughter takes her mother's records, if the mother is held and she is not."""
+        if child in self or mother not in self:
+            return
+        child, _ = self._fit(child)
+        self.held[child] = True
+        self.how[child], self.steps[child] = self.how[mother], self.steps[mother]
+
+    def lose(self, b, t):
+        if b not in self or t not in self.col or not self.how[b, self.col[t]]:
+            return
+        c = self.col[t]
+        self.lhow[b, c], self.lsteps[b, c] = self.how[b, c], self.steps[b, c]
+        self.how[b, c], self.steps[b, c] = 0, -1
+
+    def recover(self, b, t):
+        c = self.col.get(t)
+        if c is None or b >= len(self.held) or not self.lhow[b, c]:
+            return
+        self.held[b] = True
+        self.how[b, c], self.steps[b, c] = self.lhow[b, c], self.lsteps[b, c]
+        self.lhow[b, c], self.lsteps[b, c] = 0, -1
+
+    def first_time(self, b, t):
+        b, c = self._fit(b, t)
+        if self.seen[b, c]:
+            return False
+        self.seen[b, c] = True
+        return True
+
+    def get(self, b, default=None):
+        if b not in self:
+            return default
+        return {k: self.record(b, k) for k in self.keys if self.how[b, self.col[k]]}
+
+    def __getitem__(self, b):
+        if b not in self:
+            raise KeyError(b)
+        return self.get(b)
+
+
+class _Rows:
+    """First adoptions as columns, read back as rows [year, band, technique, cell, steps, route] (review 049)."""
+
+    def __init__(self):
+        import array
+        self.c = [array.array("q") for _ in range(5)]          # year, band, technique, cell, steps (-1: None)
+        self.r = array.array("q")                              # route
+        self.names, self.code = [], {}
+
+    def _n(self, v):
+        k = self.code.get(v)
+        if k is None:
+            k = self.code[v] = len(self.names)
+            self.names.append(v)
+        return k
+
+    def append(self, year, band, t, cell, steps, route):
+        for col, v in zip(self.c, (year, band, self._n(t), cell, -1 if steps is None else steps)):
+            col.append(int(v))
+        self.r.append(self._n(route))
+
+    def __len__(self):
+        return len(self.c[0])
+
+    def __getitem__(self, i):
+        y, b, t, cell, s = (col[i] for col in self.c)
+        return [y, b, self.names[t], cell, None if s < 0 else s, self.names[self.r[i]]]
+
+    def __iter__(self):
+        for i in range(len(self)):
+            yield self[i]
+
+
 def transmission(w):
     """One pass over the events, in order, following each band's holding of each technique (Codex review 034,
     finding 6): how it came by it last (invented by its own line, or from others: an adoption names its source),
     and how many transmission steps it lies from an invention (an invention 0; an adoption one more than its
-    source's holding at the time). A daughter band takes her mother's records at the split; a loss clears the
-    record, so a technique lost and learned again counts as learned. Returns (holdings now, first adoptions)."""
-    hold: dict = {}                                  # band -> {technique: [how, steps]}
-    first = []                                       # [year, band, technique, cell, steps, route]
+    source's holding at the time). A daughter band takes her mother's records at the split: at the place among the
+    events where she was founded, so what her mother learned or lost before it comes with her, and nothing after
+    (Codex's rechecks of review 046: a group's split leaves no event, and learning from migrants and losses happen in
+    the same tick). For bands from saves without that place, at the start of the tick she was founded in. A loss
+    sets the record aside, and a recovery from the people's own written record restores it (review 046, finding 3);
+    a technique lost and learned again counts as learned. Returns (holdings now, first adoptions, first inventions).
+
+    The records are arrays (_Holdings) and only the events that change a holding are read, each at its place (Codex
+    review 049, finding 3: at year 11,113 every event read was four minutes a pass, and the records about 4 GB as
+    dicts). Splits due between two such events come before the second: nothing changes a holding in between, so
+    each daughter takes what her mother held at her split, as before."""
+    from origins.sim import technology as T
+    from gates import evq
+    hold = _Holdings(getattr(w, "next_band", 0), T.KEYS)
+    first = _Rows()                                  # [year, band, technique, cell, steps, route]
     firsts: dict = {}                                # technique -> (year, cell) of its first invention
-    seen = set()
-    for e in w.events:
-        k = e["kind"]
-        if k == "fission":
+    sp = _splits(w)
+    by_ev = [x for x in sp if x[0] >= 0]
+    by_tick = sorted((x for x in sp if x[0] < 0), key=lambda x: (x[1], x[2]))
+    j = k = 0
+
+    def due(i, t):
+        """Splits due before event i (at tick t): those placed before it, and older ones of a tick up to t, in the
+        order they happened: by tick, an older one (start of its tick) before a placed one of the same tick (Codex's
+        third recheck of review 046, finding 1: an old mother's split came after her new daughter's)."""
+        nonlocal j, k
+        ready = []
+        while j < len(by_ev) and by_ev[j][0] <= i:
+            ready.append((by_ev[j][1], 1, by_ev[j][0], by_ev[j][2], by_ev[j][3]))
+            j += 1
+        while k < len(by_tick) and by_tick[k][1] <= t:
+            ready.append((by_tick[k][1], 0, -1, by_tick[k][2], by_tick[k][3]))
+            k += 1
+        for x in sorted(ready):
+            hold.copy(x[3], x[4])
+    for i in evq.ids(w, TRANS_KINDS).tolist():
+        e = w.events[i]
+        due(i, e["t"])
+        kind = e["kind"]
+        if kind == "fission":
             nb_ = e["data"].get("new_band")
-            if nb_ is not None and e["band"] in hold:
-                hold[int(nb_)] = {t: list(v) for t, v in hold[e["band"]].items()}
+            if nb_ is not None:
+                hold.copy(int(nb_), e["band"])
             continue
         t = e["data"].get("technique")
         if t is None:
             continue
         b = e["band"]
-        if k == "invention":
-            hold.setdefault(b, {})[t] = ["own", 0]
+        if kind == "invention":
+            hold.put(b, t, "own", 0)
             firsts.setdefault(t, (e["t"] // 4, e["cell"]))
-        elif k == "technique_adopted":
+        elif kind == "technique_adopted":
             src = e["data"].get("source")
-            prev = hold.get(int(src), {}).get(t) if src is not None else None
+            prev = hold.record(int(src), t) if src is not None else None
             steps = prev[1] + 1 if prev is not None and prev[1] is not None else None
-            hold.setdefault(b, {})[t] = ["others", steps]
-            if (b, t) not in seen:
-                seen.add((b, t))
-                first.append([e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route")])
-        elif k in ("technique_lost",):
-            hold.get(b, {}).pop(t, None)
+            hold.put(b, t, "others", steps)
+            if hold.first_time(b, t):
+                first.append(e["t"] // 4, b, t, e["cell"], steps, e["data"].get("route"))
+        elif kind == "technique_lost":
+            hold.lose(b, t)
+        elif kind == "technique_recovered":
+            hold.recover(b, t)
+    due(float("inf"), float("inf"))
     return hold, first, firsts
 
 
-def extras(w, pr, rec, rng):
-    """The G4a measurements added to a G3 record (docs/G4A_GATE_PLAN.md)."""
+def extras(w, pr, rec, rng, step=None):
+    """The G4a measurements added to a G3 record (docs/G4A_GATE_PLAN.md). `step(what)`, if given, is called after
+    each large part (review 049, finding 3)."""
+    step = step or (lambda what: None)
     from origins import explain
     from origins.sim import technology as T
     from origins import params as P
@@ -256,17 +471,26 @@ def extras(w, pr, rec, rng):
                             "could invent", "techniques it could invent", "techniques known", "farm share",
                             "alive at the next census"]
     rec["census"] = pr.get("census", [])
+    from gates import evq                        # events of a kind, not every event (Codex review 049, finding 3)
     inv, lost = [], []
-    for e in w.events:
+    for e in evq.of(w, ("invention", "technique_lost")):
         if e["kind"] == "invention":
             inv.append([e["t"] // 4, e["band"], e["data"].get("technique")])
         elif e["kind"] == "technique_lost":
             lost.append([e["t"] // 4, e["band"], e["data"].get("technique"), bool(e["data"].get("practised")),
                          e["data"].get("connected")])
-    rec["inventions_by_band"] = inv
-    rec["losses_by_band"] = lost
+    # the rows stay in the file of detail beside the record; the record keeps what checks 3 and 5 read: inventions
+    # and practised losses in each band-century the census covers (Codex review 049, finding 3: 1.5 million losses
+    # at year 11,113, kept twice over with the G3 part)
+    det = rec.setdefault("_detail", {})
+    det["inventions_by_band"] = inv
+    det["losses_by_band"] = lost
+    rec["census_counts_fields"] = ["year", "band", "inventions in the century", "practised losses in the century"]
+    rec["census_counts"] = census_counts(rec["census"], inv, lost)
     # check 4: provenance and transmission steps from the events (finding 6)
+    step("inventions and losses")
     hold, first, firsts = transmission(w)
+    step(f"transmission ({len(hold.held):,} bands, {len(first):,} first adoptions)")
     share = []
     for b in live:
         known = [T.KEYS[k] for k in np.nonzero(w.tech[b.id] > 0)[0]]
@@ -287,7 +511,8 @@ def extras(w, pr, rec, rng):
     if getattr(w, "goods", None) is not None:
         from origins.sim import trade
         sizes = w.band_sizes()
-        cells = np.array([b.cell for b in live])
+        cells = np.array([b.cell for b in live], dtype=np.int64)      # (empty after extinction: review 046, 2)
+        ids = np.asarray(ids, dtype=np.int64)
         allc = np.arange(w.planet.n)
         fall = {}
         for g in ("fine_stone", "salt", "shell"):
@@ -295,6 +520,7 @@ def extras(w, pr, rec, rng):
             src = allc[trade._deposit(w, allc, where) & (w.planet.land | w.planet.coast)]
             if not len(src):
                 continue
+            rec.setdefault("goods_sources", []).append(g)      # the goods check 7 requires (review 046, finding 4)
             d = _steps(w, src)
             per = w.goods[ids, trade.GI[g]] / np.maximum(sizes[ids], 1.0)
             by = {}
@@ -303,9 +529,11 @@ def extras(w, pr, rec, rng):
                     by.setdefault(dd, []).append(v)
             fall[g] = {str(k): [len(v), float(np.mean(v))] for k, v in sorted(by.items())}
         rec["goods_falloff"] = fall
+        rec.setdefault("goods_sources", [])
     rec["help_fields"] = ["band-seasons with partners", "of them short before help", "food short before help",
                           "food given to them", "band-seasons helped"]
     rec["help_by_year"] = pr.get("help", {})
+    step("goods and help")
     # check 9: every cell ever cropped or hunted, with its land now, its crop factor first and last, years cropped,
     # years irrigated, unbroken cropping by villages, mean hunting pressure and rain
     if getattr(w, "fertility", None) is not None:
@@ -329,7 +557,7 @@ def extras(w, pr, rec, rng):
         rec["land_cells"] = rows
         rec["land_exposure"] = {k: v for k, v in w.counts.items() if k.startswith("land_exp")}
         from origins.sim import minorlog
-        rec["land_events"] = {k: int(sum(1 for e in w.events if e["kind"] == k))
+        rec["land_events"] = {k: evq.count(w, k)
                               for k in ("land_hunger", "land_move", "land_abandoned", "land_game", "land_forest",
                                         "land_soil", "land_salt")}
         rec["land_events"]["land_move"] += minorlog.size(w, "land_move")   # older events and rows (review 039)
@@ -340,13 +568,14 @@ def extras(w, pr, rec, rng):
         rec["g1_language_pairs"] = g1.sample_state(w)["language_pairs"]
     except Exception as ex:                          # noqa: BLE001 (recorded, never silent)
         rec["g1_language_pairs_error"] = repr(ex)
+    step("land and language pairs")
     # check 11: sampled cause chains by kind, and which kinds never happened
     from origins.sim import minorlog
     by_kind: dict = {}                                # label -> event ids; the compact log's rows follow them
-    for e in w.events:
-        k = CHAIN_KINDS.get(e["kind"])
-        if k is not None:
-            by_kind.setdefault(k, []).append(int(e["id"]))
+    for k in set(CHAIN_KINDS.values()):
+        ids_k = evq.ids(w, [kind for kind, kk in CHAIN_KINDS.items() if kk == k])
+        if len(ids_k):
+            by_kind[k] = ids_k.tolist()
     rows_of = {k: [(kind, minorlog.size(w, kind)) for kind in minorlog.KINDS if CHAIN_KINDS.get(kind) == k]
                for k in set(CHAIN_KINDS.values())}    # (Ben, 22 November 2026: millions of rows, not listed one by one)
 
@@ -362,12 +591,18 @@ def extras(w, pr, rec, rng):
         raise IndexError(j)
     chains = {}
     good = w.__dict__.setdefault("_gate_good", set())
+    gaps = w.__dict__.setdefault("_gate_gaps", set())
     for k in sorted(set(CHAIN_KINDS.values())):
         total = len(by_kind.get(k, [])) + sum(n for _, n in rows_of[k])
         pos = range(total) if total <= SAMPLE_CHAINS else sorted(rng.choice(total, SAMPLE_CHAINS, replace=False))
         smp = [ref_at(k, int(j)) for j in pos]
-        chains[k] = [total, len(smp), int(sum(explain.resolvable(w, r, good=good) for r in smp))]
-    rec["chains_fields"] = ["events or compact-log rows of this kind", "sampled", "resolved"]
+        ok = [explain.resolvable(w, r, good=good, gaps=gaps) for r in smp]
+        # resolved chains that pass through a step whose cause is known not to be recorded (a group's split: Codex's
+        # second recheck of review 048, finding 1), counted apart so the report can show them
+        gap = sum(1 for r, o in zip(smp, ok) if o and explain.has_gap(r, gaps))
+        chains[k] = [total, len(smp), int(sum(ok)), int(gap)]
+    rec["chains_fields"] = ["events or compact-log rows of this kind", "sampled", "resolved",
+                            "resolved through a step whose cause is not recorded (a group's split)"]
     rec["chains"] = chains
     rec["arm"] = pr.get("arm", "")
     rec["arm_params"] = ARMS.get(rec["arm"], {})
@@ -377,12 +612,32 @@ def extras(w, pr, rec, rng):
 def finish(w, ws, rs, seconds, pr, tag):
     """The G3 record (built by g3.finish, not written), plus the G4a measurements."""
     t0 = time.time()
-    rec = g3.finish(w, ws, rs, seconds, pr, True, write=False)
-    extras(w, pr, rec, np.random.default_rng([ws, rs, 41]))
-    rec["record_seconds"] = round(time.time() - t0, 1)        # building the record (check 13; finding in review 034)
+    name = f"w{ws} s{rs}{tag}"
+
+    def step(what, t):                     # each part's time and memory, in the log (Codex review 049, finding 3)
+        print(f"{name}: record: {what} in {time.time() - t:.0f} s; {_mem_line()}", flush=True)
+        return time.time()
+    st = [time.time()]
+
+    def part(what):
+        st[0] = step(what, st[0])
+    rec = g3.finish(w, ws, rs, seconds, pr, True, write=False, step=part)
+    part("G3 part done")
+    extras(w, pr, rec, np.random.default_rng([ws, rs, 41]), step=part)
+    part("G4 part done")
+    t = st[0]
+    rec["record_seconds"] = round(time.time() - t0, 1)        # building the record, before writing (check 13)
     rec["stage_envs"] = pr.get("stage_envs", [])               # the machine of each stage (review 040)
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"run_w{ws}_s{rs}{tag}.json").write_text(json.dumps(rec))
+    # written whole under a temporary name, then renamed, its arrays first beside it: a failed write (a full disk)
+    # leaves no file that looks finished, and the history keeps its checkpoint (Codex review 049, finding 2)
+    st = [t]
+
+    def serialised(what):
+        st[0] = step(what, st[0])
+    g3.write_record(rec, OUT / f"run_w{ws}_s{rs}{tag}.json", serialised)
+    step("written", st[0])
+    sizes = sorted(((len(json.dumps(v)), k) for k, v in rec.items()), reverse=True)[:12]
+    print(f"{name}: record: largest parts " + ", ".join(f"{k} {n / 2 ** 20:.1f} MiB" for n, k in sizes), flush=True)
 
 
 def _rss():
@@ -466,6 +721,57 @@ def _disk_free(ckpt=None):
     return ", ".join(f"{'/'.join(n)} {f:.0f} GB free" for n, f in out)
 
 
+def _same_arithmetic(stages, env, name):
+    """A history continues only where the floating-point arithmetic is that of its earlier stages (Codex recheck of
+    review 044): a stage on a machine or setting that computes differently would diverge silently, so it stops."""
+    for st in stages:
+        # the settings that choose the arithmetic must be the same too: the fingerprint samples the arithmetic and can
+        # miss a kernel that differs (Codex review 048, finding 2)
+        if "numeric" in st and "numeric" in env and st["numeric"] != env["numeric"]:
+            raise RuntimeError(f"{name}: this stage's arithmetic settings {env['numeric']} differ from the stage from "
+                               f"year {st.get('from_year')} ({st['numeric']}): the history would not replay; not "
+                               f"continued")
+        if "arith" in st and st["arith"] != env["arith"] and st.get("arith_recipe", 1) == env.get("arith_recipe", 1):
+            raise RuntimeError(f"{name}: this stage's arithmetic (fingerprint {env['arith']}, settings "
+                               f"{env.get('numeric')}) differs from the stage from year {st.get('from_year')} "
+                               f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
+
+
+# Mappings among the parameters whose order the simulation can feel: GOOD_MATERIAL is walked in order and a later
+# good overwrites an earlier one's material column. Every other mapping is read by key, or walked with each key
+# acting alone (TECH_STIMULUS), so its order is not part of the model (Codex's sixth recheck of review 048: a
+# reordered PLACE_BARE stopped a resume). tests/test_g4.py checks that every mapping walked in the code is listed.
+_ORDER_MATTERS = {"GOOD_MATERIAL"}
+_ORDER_FREE_WALKS = {"TECH_STIMULUS"}
+
+
+def _canon(v, ordered=False):
+    if isinstance(v, dict):
+        items = [(repr(k), _canon(x)) for k, x in v.items()]
+        return ["dict", items if ordered else sorted(items)]
+    if isinstance(v, (list, tuple)):
+        return [type(v).__name__, [_canon(x) for x in v]]
+    return repr(v)
+
+
+def _params_digest():
+    """A digest of every model parameter as the run sees it, after the request's overrides (ORIGINS_PARAMS): a
+    stage records it, and a checkpoint continues only under the same parameters (Codex's fifth recheck of 048)."""
+    import hashlib
+    from origins import params as P
+    vals = {k: _canon(getattr(P, k), k in _ORDER_MATTERS) for k in sorted(dir(P)) if k.isupper()}
+    return hashlib.sha256(json.dumps(vals, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
 def worker(jobs, budget, ckpt: Path, arm: str):
     from origins import engine, params, persist
     from origins.state import World
@@ -486,16 +792,68 @@ def worker(jobs, budget, ckpt: Path, arm: str):
             w = persist.from_file(cp, g2.resume_planet(cp, ws))
             print(f"w{ws} s{rs}{tag}: restored year {w.year} ({cp.stat().st_size / 2 ** 20:.0f} MiB) in "
                   f"{time.time() - t0:.0f} s, {_rss():.2f} GB peak", flush=True)        # sizing (review 037)
+            if getattr(w, "load_warning", ""):              # versions or arithmetic differ from the save's own record
+                raise RuntimeError(f"w{ws} s{rs}{tag}: {w.load_warning}; not continued (Codex second recheck of "
+                                   f"review 044)")
             m = json.loads(meta.read_text())
             if "t" in m and int(m["t"]) != int(w.t):        # a world and probes from different checkpoints (review 036)
                 raise RuntimeError(f"checkpoint {cp.name}: world at tick {w.t}, probes at tick {m['t']}")
+            # the history the job asked for, not another one under its name (Codex review 047, finding 1)
+            who = (int(w.world_seed), int(w.run_seed))
+            # the arm in every place it is written: the archive itself (since 3 December 2026), the sidecar and its
+            # probe; any that disagrees with the job stops it (Codex's recheck of review 047, finding 1)
+            arms = {"archive": getattr(w, "label", None), "sidecar": m.get("arm"), "probe": m["probe"].get("arm")}
+            side = (m.get("ws", ws), m.get("rs", rs))
+            bad = {k: v for k, v in arms.items() if v is not None and (v or "") != (arm or "")}
+            if who != (ws, rs) or (int(side[0]), int(side[1])) != (ws, rs) or bad:
+                raise RuntimeError(f"checkpoint {cp.name}: holds planet {who[0]} seed {who[1]} (sidecar: planet "
+                                   f"{side[0]} seed {side[1]}; arms {arms}), but the job is planet {ws} seed {rs} "
+                                   f"arm '{arm}': not continued")
+            if getattr(w, "label", None) is None:
+                # an archive from before 3 December 2026: it carries no arm, may hold a polity log cut without its
+                # folded lifetimes, and an older arithmetic fingerprint. The gate starts fresh, so such archives are
+                # not continued (Codex's rechecks: 046 fourth, 047 second, 048 first)
+                raise RuntimeError(f"checkpoint {cp.name}: written before 3 December 2026 (no arm recorded); the "
+                                   f"gate continues only checkpoints written by its own code: start the history fresh")
             spent, pr = m["seconds"], m["probe"]
+            if not pr.get("stage_envs") or any("arith_recipe" not in st for st in pr["stage_envs"]):
+                # written before the fingerprint's recipe was recorded (4 December 2026): a labeled checkpoint from
+                # then reads as recipe 1 and would skip the fingerprint comparison although its fingerprint is
+                # recipe 2's (Codex's second recheck of review 048, finding 2). The gate starts fresh, so such
+                # checkpoints are not continued
+                raise RuntimeError(f"checkpoint {cp.name}: its stages do not record the arithmetic fingerprint's "
+                                   f"recipe (written before 4 December 2026); the gate continues only checkpoints "
+                                   f"written by its own code: start the history fresh")
+            saved = w.__dict__.get("_saved_env") or {}
+            if "arith_recipe" not in saved or saved.get("arith") != pr["stage_envs"][-1].get("arith"):
+                # the archive itself must carry the recipe, and its fingerprint must be the one its sidecar's last
+                # stage recorded: a current sidecar beside an archive from before 4 December, or from another run,
+                # let the archive skip the comparison (Codex's third recheck of review 048)
+                raise RuntimeError(f"checkpoint {cp.name}: the archive (fingerprint {saved.get('arith')}, recipe "
+                                   f"{saved.get('arith_recipe')}) does not match its sidecar's last stage "
+                                   f"(fingerprint {pr['stage_envs'][-1].get('arith')}); not continued")
+            if m.get("archive_sha256") != _sha256(cp):
+                # the sidecar names the archive it was written with: matching tick, identity, arm and arithmetic do
+                # not show that two files were saved together, and two runs with different parameters can share
+                # them (Codex's fourth recheck of review 048)
+                raise RuntimeError(f"checkpoint {cp.name}: the sidecar was not written with this archive (sha256 "
+                                   f"{m.get('archive_sha256')}, archive {_sha256(cp)}); not continued")
+            if pr["stage_envs"][-1].get("params") != _params_digest():
+                # the observations and the world were made under the parameters the stage recorded; a resume under
+                # other overrides would join two models in one history (Codex's fifth recheck of review 048)
+                raise RuntimeError(f"checkpoint {cp.name}: its stages ran under model parameters "
+                                   f"{pr['stage_envs'][-1].get('params')}, this job under {_params_digest()} (the "
+                                   f"request's params differ, or the code's defaults); not continued")
+            pr["arm"] = arm                                  # the job's arm labels the result
         else:
             w = World.new(ws, rs, _planet(ws))
+            w.label = arm or ""                              # saved in the archive (recheck of 047, finding 1)
             spent, pr = 0.0, g2.new_probe()
             pr["arm"] = arm
         from gates.g0 import _env
-        pr.setdefault("stage_envs", []).append({**_env(), "from_year": int(w.year)})   # each stage's machine (review 040)
+        env = {**_env(), "from_year": int(w.year), "params": _params_digest()}
+        _same_arithmetic(pr.get("stage_envs", []), env, f"w{ws} s{rs}{tag}")
+        pr.setdefault("stage_envs", []).append(env)       # each stage's machine (review 040)
         _PR["pr"] = pr
         import resource
         while not g3.done(w):
@@ -512,17 +870,29 @@ def worker(jobs, budget, ckpt: Path, arm: str):
                       f"{_mem_line()}; disk {_disk_free(ckpt)}", flush=True)
             if w.first_village is not None and "fv_deaths" not in pr:
                 pr["fv_deaths"] = {"by_cause": w.accum["deaths_by_cause"].tolist(), "by_age": w.accum["deaths"].tolist()}
-            if time.time() > t_end:
+            if time.time() > t_end and not g3.done(w):   # a history ending in its last funded year is finished
+                # here, not checkpointed (Codex review 046, finding 1: the last stage marked it incomplete)
                 g2.save_planet(cp, w.planet)
-                tmp = cp.with_suffix(".tmp")
+                tmp, mtmp = cp.with_suffix(".tmp"), meta.with_suffix(".jtmp")
                 import gc
                 gc.collect()
                 t0 = time.time()
-                persist.to_file(w, tmp, fast=True)
+                # both new files are written in full before either replaces its old one, and the renames cannot
+                # run out of disk: a failure while writing leaves the last pair as it was, and no partial file
+                # (Codex review 047, finding 2: the archive was replaced before its sidecar was written)
+                try:
+                    persist.to_file(w, tmp, fast=True)
+                    mtmp.write_text(json.dumps({"t": int(w.t), "seconds": spent + time.time() - start, "year": w.year,
+                                                "ws": ws, "rs": rs, "arm": arm or "", "probe": pr,
+                                                "archive_sha256": _sha256(tmp)}))   # the pair (048, fourth recheck)
+                except BaseException:
+                    for x in (tmp, mtmp):
+                        x.unlink(missing_ok=True)
+                    raise
                 tmp.replace(cp)
+                mtmp.replace(meta)
                 print(f"w{ws} s{rs}{tag}: saved {cp.stat().st_size / 2 ** 20:.0f} MiB in {time.time() - t0:.0f} s, "
                       f"{_rss():.2f} GB peak", flush=True)
-                meta.write_text(json.dumps({"t": int(w.t), "seconds": spent + time.time() - start, "year": w.year, "probe": pr}))
                 print(f"w{ws} s{rs}{tag}: checkpoint at year {w.year}", flush=True)
                 return
         t0 = time.time()
@@ -547,7 +917,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     if a.what == "report":
         from gates.g4_report import report, INCOMPLETE
+        if os.environ.get("ORIGINS_MEMGUARD"):       # memory and place every minute, on stderr (gates/report_job.sh)
+            from gates import memguard
+            memguard.start("report", every=60, stream=sys.stderr)
+        t0 = time.time()
         print(report(OUT))
+        if os.environ.get("ORIGINS_MEMGUARD"):
+            print(f"report in {time.time() - t0:.0f} s; peak {memguard.peak():.2f} GB anon", file=sys.stderr)
         if INCOMPLETE["flag"]:
             sys.exit(3)                 # published, but the workflow marks the run failed (Codex review 037)
         return

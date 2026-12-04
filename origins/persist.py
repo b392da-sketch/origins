@@ -173,9 +173,54 @@ def _jsonable(x):
     return x
 
 
+_ARITH = []
+ARITH_RECIPE = 2     # which inputs the fingerprint hashes: 1 until 3 December 2026; 2 adds the simulation's own BLAS
+#                      shapes (Codex review 048). Fingerprints of different recipes are not compared (recheck of 048, 3)
+
+
+def arithmetic() -> str:
+    """A fingerprint of the floating-point arithmetic this process does (Codex recheck of review 044): fixed inputs
+    through the operations whose last bits differ between processors, NumPy's code paths and OpenBLAS's kernels and
+    thread counts (exp, log, arccos, arctan2, tanh, sin, powers, and matrix-vector products of the sizes the simulation
+    uses and larger). Two processes with the same fingerprint computed these identically; a history continued under a
+    different fingerprint may diverge."""
+    if not _ARITH:
+        import hashlib
+        r = np.random.default_rng(20261202)                  # its own generator: no simulation stream is touched
+        x = r.random(4099) * 7 + 1e-3
+        u = r.random(4099) * 2 - 1
+        m = r.random((50, 12000))
+        v = r.integers(0, 40, 12000).astype(np.float64)
+        bands = r.random((60000, 12))
+        h = hashlib.sha256()
+        # the simulation's own BLAS shapes too (Codex review 048, finding 2: Haswell and SkylakeX kernels gave one
+        # fingerprint but different group food needs): group rows by ages, selected age columns (strided), and the
+        # SVD of a centred three-column matrix that splits a language
+        ga = r.random((1201, 18)) * 30
+        sel = np.arange(18) < 5
+        c3 = r.random((257, 3))
+        c3 = c3 - c3.mean(0)
+        for a in (np.exp(-x), np.log(x), np.arccos(u), np.arctan2(u, x), np.tanh(u * 3), np.sin(x), np.cos(x),
+                  np.power(x, 1.7), np.sqrt(x), m @ v, bands @ r.random(12), r.random((300, 3)) @ r.random((3, 400)),
+                  ga[:, sel] @ r.random(5), ga[:, ~sel] @ r.random(13), ga @ r.random(18),
+                  np.linalg.svd(c3, full_matrices=False)[2], np.linalg.norm(c3, axis=1), np.arcsin(u * 0.999)):
+            h.update(np.ascontiguousarray(a, dtype=np.float64).tobytes())
+        _ARITH.append(h.hexdigest()[:16])
+    return _ARITH[0]
+
+
+def numeric_settings() -> dict:
+    """The settings that choose the arithmetic (for diagnosis; the fingerprint is what is compared)."""
+    import os
+    keys = ("NPY_ENABLE_CPU_FEATURES", "NPY_DISABLE_CPU_FEATURES", "OPENBLAS_CORETYPE", "OPENBLAS_NUM_THREADS",
+            "OMP_NUM_THREADS")
+    return {k: os.environ.get(k, "") for k in keys}
+
+
 def environment() -> dict:
     import platform
-    return {"python": platform.python_version(), "numpy": np.__version__}
+    return {"python": platform.python_version(), "numpy": np.__version__, "arith": arithmetic(),
+            "arith_recipe": ARITH_RECIPE, "numeric": numeric_settings()}
 
 
 def to_bytes(w: World, fast: bool = False) -> bytes:
@@ -328,6 +373,7 @@ def to_file(w: World, f, fast: bool = False) -> None:
     so that saving a big world needs little memory beyond the world itself."""
     meta = {
         "schema": SCHEMA, "version": VERSION, "world_seed": w.world_seed, "run_seed": w.run_seed,
+        "label": getattr(w, "label", None),            # what a gate calls this history (its arm; Codex recheck of 047)
         "planet_fingerprint": w.planet.fingerprint, "t": w.t, "counts": w.counts, "ledger": w.ledger,
         "next_band": w.next_band, "follow": w.follow, "intervened": w.intervened,
         "invariant_failures": w.invariant_failures,
@@ -437,12 +483,29 @@ def from_file(src, planet=None) -> World:
         if meta["planet_fingerprint"] not in (planet.fingerprint, legacy_fingerprint(planet)):
             raise ValueError("planet fingerprint mismatch: this save was made with different world-generation code")
         w = World(planet, meta["run_seed"])
+        w.label = meta.get("label")
         saved_env = meta.get("env")
+        # kept on the object, not in its state (it is not saved back): the gate's worker checks it against the
+        # checkpoint's sidecar (Codex's third recheck of review 048)
+        w.__dict__["_saved_env"] = saved_env
         w.load_warning = ""
-        if saved_env and saved_env != environment():
+        now = environment()
+        if saved_env and (saved_env.get("python"), saved_env.get("numpy")) != (now["python"], now["numpy"]):
             w.load_warning = (f"saved with Python {saved_env['python']} / NumPy {saved_env['numpy']}, now running "
-                              f"{environment()['python']} / {environment()['numpy']}: the world continues normally, but its "
+                              f"{now['python']} / {now['numpy']}: the world continues normally, but its "
                               f"future may differ slightly from the same save continued on the original versions")
+        elif saved_env and saved_env.get("numeric") is not None and saved_env["numeric"] != now["numeric"]:
+            # the settings that choose the arithmetic, from the archive itself: a fingerprint can collide (Codex's
+            # recheck of review 048, finding 2: Prescott and Sandybridge kernels shared one)
+            w.load_warning = (f"saved under other arithmetic settings ({saved_env['numeric']}; now {now['numeric']}): "
+                              f"the world continues normally, but its future may differ slightly from the same save "
+                              f"continued where it was made")
+        elif saved_env and saved_env.get("arith") not in (None, now["arith"]) \
+                and saved_env.get("arith_recipe", 1) == now["arith_recipe"]:
+            w.load_warning = (f"saved where the floating-point arithmetic differed (fingerprint {saved_env['arith']}, "
+                              f"settings {saved_env.get('numeric', {})}; now {now['arith']}, {now['numeric']}): the world "
+                              f"continues normally, but its future may differ slightly from the same save continued "
+                              f"where it was made (Codex recheck of review 044)")
         w.t = meta["t"]
         w.counts = meta["counts"]
         w.ledger = meta["ledger"]
@@ -604,7 +667,7 @@ def from_file(src, planet=None) -> World:
         _tr.from_json(w, meta.get("trade"))
         if "polity" in meta:
             polity.from_json(w, meta["polity"], arrays)      # the log from its arrays (schema 7) or the old rows
-            _drop(arrays, "polity_log_i", "polity_log_f", "polity_log_w")
+            _drop(arrays, "polity_log_i", "polity_log_f", "polity_log_w", "polity_log_fold_i", "polity_log_fold_f")
         if "conflict" in meta:
             conflict.from_json(w, meta["conflict"])
         w.people.languages = w.languages

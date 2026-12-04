@@ -411,11 +411,11 @@ def partnerships_yearly(w, live):
                 gb, go_ = pgave[pslot[b.id], kb], pgave[pslot[o], ko]
                 first = not (gb.any() or go_.any())
                 rb, ro = gdata[gslot[b.id]], gdata[gslot[o]]
-                if tdata is None:
-                    _trade_in_size(w)
-                    tdata = w.trade_in.data
                 sb, so = gslot[b.id], gslot[o]
                 for j, g, i, led in gift:
+                    if tdata is None:                  # at the first good, as before: none with no gift goods
+                        _trade_in_size(w)              # (Codex recheck of review 044, finding 3)
+                        tdata = w.trade_in.data
                     x, y = share * rb[i], share * ro[i]
                     gx = float(min(max(x, 0.0), rb[i]))        # move_good(b -> o)
                     if gx > 0:

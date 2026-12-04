@@ -63,7 +63,7 @@ def _whole(a, kind: str) -> np.ndarray:
     if np.issubdtype(a.dtype, np.integer):
         if a.min() < I32[0] or a.max() > I32[1]:
             raise OverflowError(f"compact log {kind}: a whole number beyond int32")
-        return a.astype(np.int32)
+        return a.astype(np.int32, copy=False)          # (no second bank when it is int32 already: review 047, 4)
     f = np.asarray(a, dtype=np.float64)
     if not np.isfinite(f).all():
         raise ValueError(f"compact log {kind}: a whole-number column holds a non-finite value")
@@ -165,7 +165,9 @@ class Ints:
 
 
 def init(w):
-    assert tuple(P.GIFT_GOODS) == GIFT, "the compact log's gift columns follow GIFT_GOODS"
+    # the gift columns are shell and gold; a run with fewer gift goods leaves the others unmentioned (-1) (Codex review
+    # 048, finding 4: a run with no gift goods stopped at its first partnership)
+    assert set(P.GIFT_GOODS) <= set(GIFT), "the compact log's gift columns hold shell and gold only"
     w.minor = {k: Table(k) for k in COLUMNS}
     w.minor_givers = Ints()
     w.minor_names = []           # band names as recorded, shared by all rows

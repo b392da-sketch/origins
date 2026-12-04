@@ -85,9 +85,8 @@ def finish(w, ws, rs, seconds, pr, storage, status="completed", write=True):
     rec["yearly"] = {k: [r[k] for r in w.yearly][::10] for k in keys}
     rec["life_table"] = observe.life_table(w)
     rec["counts"] = w.counts
-    rec["events"] = {}
-    for e in w.events:
-        rec["events"][e["kind"]] = rec["events"].get(e["kind"], 0) + 1
+    from gates import evq                         # events of a kind, not every event (Codex review 049, finding 3)
+    rec["events"] = evq.counts(w)
     __import__("origins.sim.minorlog", fromlist=["x"]).count_all(w, rec["events"])   # rows too (review 039)
     fv = w.first_village
     rec["first_village_year"] = w.events[fv]["data"]["year"] if fv is not None else None
@@ -95,10 +94,9 @@ def finish(w, ws, rs, seconds, pr, storage, status="completed", write=True):
     # check 2: tending begins only where the species grows wild
     wild, suit = farming.land_tables(w)
     bad = 0
-    for e in w.events:
-        if e["kind"] == "first_tending":
-            k = [farming.NAMES[s] for s in farming.SPECIES].index(e["data"]["species"])
-            bad += int(not wild[e["cell"], k])
+    for e in evq.of(w, ("first_tending",)):
+        k = [farming.NAMES[s] for s in farming.SPECIES].index(e["data"]["species"])
+        bad += int(not wild[e["cell"], k])
     rec["tending_outside_wild"] = bad
     rec["villages_without_crop"] = pr["violations"]
     rec["demog"] = pr["demog"]
@@ -117,7 +115,7 @@ def finish(w, ws, rs, seconds, pr, storage, status="completed", write=True):
     rec["gini_log"] = [gl[i] for i in sorted(rng_s.choice(len(gl), 6000, replace=False))] if len(gl) > 6000 else gl
     rec["village_since"] = {str(b.id): b.village_since for b in w.living_bands() if b.village}
     # explainability of farming events
-    sample = [{"event": e["id"]} for e in w.events if e["kind"] in FARM_EVENTS][:60]
+    sample = [{"event": int(i)} for i in evq.ids(w, FARM_EVENTS)[:60]]
     p = w.people
     rng = np.random.default_rng([ws, rs, 99])
     dead = np.nonzero(p.death[:p.n] >= 0)[0]

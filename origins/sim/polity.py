@@ -748,7 +748,11 @@ class PolityLog:
     table's start rather than copying the rest (finding 3); the space is reused when half the table is unused."""
     WIDTH = 12
     WIDTHS = (10, 12)
-    LIMIT = 3_000_000                             # the rows `yearly` keeps (whole histories since 12 Nov 2026)
+    # the rows `yearly` keeps. 3,000,000 until 2 December 2026, when the log was a list in memory; pilot 9 (planet 4)
+    # had cut it to years 9,790-11,113, and the gate's collapse, recovery and tenure measures need every row (Codex
+    # recheck of review 046, finding 1). In a mapped file a row costs 96 bytes of disk, so whole planet-4 histories
+    # (about 8 million rows by year 11,248, estimated from pilot 9) fit; folding stays as the guard beyond this.
+    LIMIT = 40_000_000
     FLOATS = (5, 6)                               # load and capacity
     INTS = (0, 1, 2, 3, 4, 7, 8, 9, 10, 11)        # the rest: whole numbers
 
@@ -760,30 +764,39 @@ class PolityLog:
         self.a = 0                                # the first row in use
         self.n = 0
         self.limit = self.LIMIT
+        self.folded = {}                          # polity -> [first year, last year, rows, sum of load/capacity, empire]
         for r in rows:
             self.append(r)
 
     @classmethod
     def from_arrays(cls, ints, floats, widths=None):
+        """A log from its saved arrays. Each may be given as a function that reads it, so that only one decoded array
+        is held at a time beside the mapped table it is copied into (Codex review 047, finding 4)."""
         from .. import spill
-        ints, floats = np.asarray(ints, dtype=np.int64), np.asarray(floats, dtype=np.float64)
-        n = len(ints)
-        if ints.ndim != 2 or ints.shape[1] != len(cls.INTS) or floats.ndim != 2 or \
-                floats.shape[1] != len(cls.FLOATS) or len(floats) != n:
-            raise ValueError(f"polity log arrays do not match: {ints.shape} whole numbers, {floats.shape} loads")
-        if widths is not None:
-            widths = np.asarray(widths)              # checked before narrowing (Codex recheck 045, finding 4)
-            if widths.shape != (n,) or widths.dtype.kind not in "iu" or not np.isin(widths, cls.WIDTHS).all():
-                raise ValueError(f"polity log widths do not match its {n} rows")
-            widths = widths.astype(np.int8)
+        get = lambda x: x() if callable(x) else x               # noqa: E731
+        a = np.asarray(get(ints), dtype=np.int64)
+        n = len(a)
+        if a.ndim != 2 or a.shape[1] != len(cls.INTS):
+            raise ValueError(f"polity log arrays do not match: {a.shape} whole numbers")
         g = cls()
         cap = max(1024, n + n // 4)
         g._i = spill.alloc((cap, len(cls.INTS)), np.int64)
+        g._i[:n] = a
+        del a
+        f = np.asarray(get(floats), dtype=np.float64)
+        if f.ndim != 2 or f.shape[1] != len(cls.FLOATS) or len(f) != n:
+            raise ValueError(f"polity log arrays do not match: {n} rows of whole numbers, {f.shape} loads")
         g._f = spill.alloc((cap, len(cls.FLOATS)), np.float64)
-        g._i[:n], g._f[:n] = ints, floats
-        if widths is not None and (widths != cls.WIDTH).any():
-            g._w = spill.alloc(cap, np.int8, cls.WIDTH)
-            g._w[:n] = widths
+        g._f[:n] = f
+        del f
+        wd = get(widths) if widths is not None else None
+        if wd is not None:
+            wd = np.asarray(wd)                      # checked before narrowing (Codex recheck 045, finding 4)
+            if wd.shape != (n,) or wd.dtype.kind not in "iu" or not np.isin(wd, cls.WIDTHS).all():
+                raise ValueError(f"polity log widths do not match its {n} rows")
+            if (wd != cls.WIDTH).any():
+                g._w = spill.alloc(cap, np.int8, cls.WIDTH)
+                g._w[:n] = wd
         g.n = n
         return g
 
@@ -835,6 +848,67 @@ class PolityLog:
             self._w[j] = w
         self.n += 1
 
+    FOLD_FIELDS = ["polity", "first year", "last year", "rows", "sum of load / capacity", "empire"]
+
+    def _fold(self, x, y):
+        """Rows x..y (table positions) are leaving the log: what the gate's polity checks read of them is kept per
+        polity (Codex review 046, finding 6: a polity's early years were lost with the rows, so a lifetime read from
+        the rows kept was too short, and an empire that ended before the cut disappeared)."""
+        for c0 in range(x, y, 65_536):
+            c1 = min(c0 + 65_536, y)
+            yr = self._i[c0:c1, 0]
+            pid = self._i[c0:c1, 1]
+            ratio = self._f[c0:c1, 0] / np.maximum(self._f[c0:c1, 1], 1e-9)
+            full = np.ones(c1 - c0, dtype=bool) if self._w is None else self._w[c0:c1] == self.WIDTH
+            emp = full & (self._i[c0:c1, self.INTS.index(10)] >= 2) & (self._i[c0:c1, self.INTS.index(11)] >= 1)
+            u, inv = np.unique(pid, return_inverse=True)
+            lo = np.full(len(u), np.iinfo(np.int64).max)
+            hi = np.full(len(u), np.iinfo(np.int64).min)
+            np.minimum.at(lo, inv, yr)
+            np.maximum.at(hi, inv, yr)
+            cnt = np.bincount(inv, minlength=len(u))
+            sr = np.bincount(inv, weights=ratio, minlength=len(u))
+            em = np.bincount(inv, weights=emp, minlength=len(u)) > 0
+            for k, q in enumerate(u.tolist()):
+                r = self.folded.get(q)
+                if r is None:
+                    self.folded[q] = [int(lo[k]), int(hi[k]), int(cnt[k]), float(sr[k]), bool(em[k])]
+                else:
+                    r[0], r[1] = min(r[0], int(lo[k])), max(r[1], int(hi[k]))
+                    r[2] += int(cnt[k])
+                    r[3] += float(sr[k])
+                    r[4] = r[4] or bool(em[k])
+
+    def lifetimes(self):
+        """Every polity the log has seen, whole: folded rows and rows kept together, as FOLD_FIELDS."""
+        out = {q: list(v) for q, v in self.folded.items()}
+        for r in self:
+            q, ratio = r[1], r[5] / max(r[6], 1e-9)
+            emp = len(r) > 11 and r[10] >= 2 and r[11] >= 1
+            v = out.get(q)
+            if v is None:
+                out[q] = [r[0], r[0], 1, ratio, emp]
+            else:
+                v[0], v[1] = min(v[0], r[0]), max(v[1], r[0])
+                v[2] += 1
+                v[3] += ratio
+                v[4] = v[4] or emp
+        return [[q] + v for q, v in sorted(out.items())]
+
+    def fold_arrays(self):
+        q = sorted(self.folded)
+        i = np.array([[k, self.folded[k][0], self.folded[k][1], self.folded[k][2], int(self.folded[k][4])]
+                      for k in q], dtype=np.int64).reshape(-1, 5)
+        f = np.array([self.folded[k][3] for k in q], dtype=np.float64)
+        return i, f
+
+    def load_fold(self, i, f):
+        i, f = np.asarray(i, dtype=np.int64).reshape(-1, 5), np.asarray(f, dtype=np.float64)
+        if len(i) != len(f):
+            raise ValueError("polity log fold arrays do not match")
+        self.folded = {int(r[0]): [int(r[1]), int(r[2]), int(r[3]), float(x), bool(r[4])]
+                       for r, x in zip(i.tolist(), f.tolist())}
+
     def _width(self, j):
         return self.WIDTH if self._w is None else int(self._w[j])
 
@@ -876,6 +950,7 @@ class PolityLog:
         if isinstance(s, slice) and s.start is None and s.step in (None, 1):
             stop = s.indices(self.n)[1]               # the oldest rows: the start moves, nothing is copied
             if stop > 0:
+                self._fold(self.a, self.a + stop)
                 self.a += stop
                 self.n -= stop
             return
@@ -891,7 +966,25 @@ class PolityLog:
         self.a, self.n = 0, k
 
     def __eq__(self, other):
-        return list(self) == list(other)
+        return list(self) == list(other) and getattr(self, "folded", {}) == getattr(other, "folded", {})
+
+    def rows_at(self, idx) -> list:
+        """The rows at these positions (counted from the first row in use), as lists, as iteration gives them. For
+        a gate record that keeps some polities' rows (gates/g3.py; Codex review 049, finding 3)."""
+        idx = np.asarray(idx, dtype=np.int64) + self.a
+        out = []
+        for x in range(0, len(idx), 65_536):
+            j = idx[x:x + 65_536]
+            ii, ff = self._i[j].tolist(), self._f[j].tolist()
+            ww = self._w[j].tolist() if self._w is not None else None
+            for r, (ri, rf) in enumerate(zip(ii, ff)):
+                row = [0] * self.WIDTH
+                for c, k in enumerate(self.INTS):
+                    row[k] = ri[c]
+                for c, k in enumerate(self.FLOATS):
+                    row[k] = rf[c]
+                out.append(row if ww is None or ww[r] == self.WIDTH else row[:ww[r]])
+        return out
 
     def arrays(self):
         """(whole numbers, loads, widths or None if every row has 12 values)."""
@@ -926,6 +1019,8 @@ def log_arrays(w) -> dict:
     d = {"polity_log_i": i, "polity_log_f": f}
     if wd is not None:
         d["polity_log_w"] = wd                     # rows from before conquest (10 values) kept at their width
+    if _log(w).folded:                             # what left the log, per polity (review 046, finding 6)
+        d["polity_log_fold_i"], d["polity_log_fold_f"] = _log(w).fold_arrays()
     return d
 
 
@@ -936,8 +1031,10 @@ def from_json(w, d, arrays=None):
         p = Polity(**x)
         w.polities[p.id] = p
     if arrays is not None and "polity_log_i" in arrays:
-        w.polity_log = PolityLog.from_arrays(arrays["polity_log_i"], arrays["polity_log_f"],
-                                             arrays["polity_log_w"] if "polity_log_w" in arrays else None)
+        w.polity_log = PolityLog.from_arrays(lambda: arrays["polity_log_i"], lambda: arrays["polity_log_f"],
+                                             (lambda: arrays["polity_log_w"]) if "polity_log_w" in arrays else None)
+        if "polity_log_fold_i" in arrays:
+            w.polity_log.load_fold(arrays["polity_log_fold_i"], arrays["polity_log_fold_f"])
     else:
         w.polity_log = PolityLog(d.get("polity_log", []))
     w.sec_stats = {int(k): v for k, v in d.get("sec_stats", {}).items()}

@@ -112,6 +112,17 @@ def live() -> tuple[int, int]:
     return _LIVE[0], _LIVE[1]
 
 
+def undo_regrow(old, new) -> None:
+    """Give back the disk a regrow took, when its result is being discarded (a later column failed): the file goes
+    back to the old array's length, so a retry grows it in place again (Codex's recheck of review 047, finding 2).
+    Only for a `new` that nothing has written through and that is dropped straight after."""
+    m, mn = _mapping(old), _mapping(new)
+    if m is None or mn is None or not same_file(old, new):
+        return
+    if os.fstat(m.fd).st_size > old.nbytes == len(m):
+        os.ftruncate(m.fd, old.nbytes)
+
+
 def alloc(shape, dtype, fill=0):
     """An array of this shape filled with `fill`: in a mapped file if it is large, else in memory."""
     shape = tuple(int(s) for s in (shape if isinstance(shape, (tuple, list)) else (shape,)))
@@ -149,8 +160,13 @@ def regrow(old, cap: int, fill=0):
         # file grown since: Codex rechecks of review 045): copied
     if m is not None:
         row = int(np.prod(tail, dtype=np.int64)) * dtype.itemsize
+        size = os.fstat(m.fd).st_size
         _reserve(m.fd, 0, cap * row)   # the whole length, every time: a retry after a failure reserves it all too
-        a = _map(m.fd, (cap,) + tail, dtype)             # the same file: the old rows are already there
+        try:
+            a = _map(m.fd, (cap,) + tail, dtype)
+        except BaseException:          # the file back to its length, so a retry grows it in place (recheck 2 of 047)
+            os.ftruncate(m.fd, size)
+            raise             # the same file: the old rows are already there
         if fill != 0:
             a[n:] = fill
         return a

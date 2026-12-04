@@ -1424,3 +1424,83 @@ class Review044(unittest.TestCase):
             farming.quality(np.full(9, i / 1e4, dtype=np.float32))
         self.assertLessEqual(len(farming._QCACHE), 10_000)
         farming._QCACHE.clear()
+
+
+class Review044Recheck(unittest.TestCase):
+    """Codex's recheck of review 044: each test failed on main cba3843."""
+
+    def test_1_both_workflows_run_openblas_on_one_thread(self):
+        import re                                       # (no PyYAML: NumPy and pytest only; second recheck)
+        for f in (".github/workflows/gate.yml", ".github/workflows/profile.yml"):
+            block = re.search(r"^env:\n((?:  .*\n|\s*\n)+)", open(f).read(), re.M).group(1)
+            env = dict(re.findall(r'^  ([A-Z_]+): "([^"]*)"', block, re.M))
+            self.assertEqual(env.get("OPENBLAS_NUM_THREADS"), "1", f)
+            self.assertEqual(env.get("OMP_NUM_THREADS"), "1", f)
+            self.assertEqual(env.get("NPY_ENABLE_CPU_FEATURES"), "X86_V3", f)
+
+    def test_2_a_save_from_other_arithmetic_warns_and_a_gate_stage_stops(self):
+        from origins import persist
+        from gates import g4
+        w = World.new(1, 1, generate(1))
+        data = persist.to_bytes(w)
+        self.assertEqual(persist.from_bytes(data, w.planet).load_warning, "")
+        mine = persist.arithmetic()
+        persist._ARITH[:] = ["0123456789abcdef"]           # as if restored where the arithmetic differs
+        try:
+            self.assertIn("arithmetic differed", persist.from_bytes(data, w.planet).load_warning)
+            with self.assertRaises(RuntimeError):
+                g4._same_arithmetic([{"arith": mine, "from_year": 0}], {"arith": persist.arithmetic()}, "w1 s1")
+        finally:
+            persist._ARITH[:] = [mine]
+        g4._same_arithmetic([{"arith": mine, "from_year": 0}, {"from_year": 5}], {"arith": mine}, "w1 s1")
+        from gates.g0 import _env
+        self.assertEqual(_env()["arith"], mine)
+        self.assertIn("OPENBLAS_NUM_THREADS", _env()["numeric"])
+
+    def test_3_the_partnership_pass_makes_no_receipts_table_with_no_gift_goods(self):
+        old = (P.GIFT_GOODS, P.PARTNER_FORM)
+        P.GIFT_GOODS, P.PARTNER_FORM = (), 0.0
+        try:
+            w = World.new(1, 1, generate(1))
+            a = w.living_bands()[0]
+            b = w.new_band(a.cell, parent=a.id)
+            trade._link(w, a.id, b.id)
+            w.trade_in = None
+            trade.partnerships_yearly(w, w.living_bands())
+            self.assertEqual(trade.partners(w, a.id), [b.id])
+            self.assertIsNone(w.trade_in)
+        finally:
+            P.GIFT_GOODS, P.PARTNER_FORM = old
+
+
+class Review044Recheck2(unittest.TestCase):
+    """Codex's second recheck of review 044: failed on main 9c7178e."""
+
+    def test_1_a_checkpoint_saved_under_other_arithmetic_is_not_continued_even_without_stage_fingerprints(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        d = Path(tempfile.mkdtemp())
+        w = World.new(1, 1, g0._planet(1))
+        w.label = ""
+        mine = persist.arithmetic()
+        persist._ARITH[:] = ["0123456789abcdef"]
+        try:
+            (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+        finally:
+            persist._ARITH[:] = [mine]
+        pr = g2.new_probe()
+        pr["stage_envs"] = [{"from_year": 0}]               # an older sidecar: no fingerprint
+        (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr}))
+        real = engine.step
+
+        def stop(*_):
+            raise AssertionError("stepped a world saved under other arithmetic")
+        engine.step = stop
+        try:
+            with self.assertRaises(RuntimeError):
+                g4.worker([(1, 1)], 60, d, "")
+        finally:
+            engine.step = real

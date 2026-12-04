@@ -1487,3 +1487,99 @@ The mapped files do not slow the simulation; the small gain over main comes from
   - **Mapped files:** growth reserves the whole length every time; only a mapping as long as its file grows in place.
   - **Polity log:** it knows its limit, so its table never passes 1.25 × (limit + a year's rows). Two earlier rules guessed the cap from the rows held and could still double.
   - **Review 045 closed** on 29 November 2026. The full suite passes (357 tests), and the event hashes on planets 3 and 4 are unchanged.
+
+**After Codex's recheck of review 044 (2 December 2026):**
+- **One thread:** the gate and profile workflows run OpenBLAS on one thread, because the thread count changes the last bits of matrix-vector products.
+- **Arithmetic fingerprint:** `persist.arithmetic()` hashes fixed inputs through the operations that differ between machines and settings. Saves and gate stages record it. A restore under a different fingerprint warns, and a gate stage whose fingerprint differs from its history's earlier stages stops.
+- **Receipts:** the receipts table is made only at the first gift good again.
+- **Before the gate:** Ben chose a second, thorough pre-gate review: requests 046 to 049, covering everything since the first whole-milestone review (`2bf3d6a`).
+
+**Second pre-gate review, part 1 (Codex review 046, 2 December 2026).** Seven findings, all fixed:
+- **Last stage:** a history ending in its last funded year is finished, not checkpointed.
+- **Extinction:** a record is built after extinction.
+- **Provenance:** it follows group splits (which leave no event) and recoveries from written records.
+- **Coverage:** checks 6, 7, 9 and 10 need their evidence in at least half the histories before they are marked.
+- **Roster:** the report uses one record per requested history, and the report job stops on duplicate result files.
+- **Polity lifetimes:** the capped polity log folds what leaves it into per-polity lifetimes, so the empire check reads whole lives.
+- **Publishing:** an unpublished result fails the job.
+- **Launch request:** the full gate request is `gates/requests/g4a.json`.
+- **After Codex's recheck of 046:**
+  - **The whole polity log is kept:** the limit is 40 million rows. Pilot 9 had cut planet 4's log to years 9,790 onward, which turned the collapse check from PASS to FAIL.
+  - **A cut log is reported, not misread:** the collapse check is then left unmeasured, and censored polities are left out of the tenure bins.
+  - **Splits:** a daughter takes her mother's technique records at the start of the tick she was founded in.
+  - **Check 10:** each spell comparison needs its own evidence in at least half the histories.
+  - **Duplicates:** an unrequested duplicate no longer makes the gate incomplete.
+- **After Codex's second recheck of 046 and review 047:**
+  - **Where each band began:** bands record their place among the events (`founded_ev`), and daughters take their mother's provenance from that place.
+  - **Cut logs:** a log with folded rows is reported as cut.
+  - **Checkpoint identity:** a checkpoint must hold the job's planet, seed and arm.
+  - **Checkpoint pairs:** both files of a pair are written in full before replacing the old ones.
+  - **People table:** it grows all columns or none.
+  - **Restoring:** the polity log and compact log are restored without a second decoded copy.
+- **After Codex's third recheck of 046, its recheck of 047, and review 048:**
+  - **Splits:** old and new splits are replayed in the order they happened.
+  - **Cut logs:** a log cut before folding is detected from the polities themselves.
+  - **The arm:** it is recorded in the archive and checked in all three places it is written.
+  - **Failed growth:** it gives its disk back.
+  - **Group splits in cause chains:** they trace to their parent.
+  - **The arithmetic fingerprint:** it covers the simulation's own matrix shapes and the SVD, and gate stages must also share their arithmetic settings.
+  - **Goods:** any left on a released row fail the invariants.
+  - **No gift goods:** runs without them work.
+
+### After Codex review 049 (4 December 2026): the second pre-gate review, part 4, scale, performance and drift
+
+The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-claude.md`. All five findings were confirmed and fixed. Codex asked for two trials before dispatch, a mature finish and a full-roster report. Both ran on GitHub runners from pilot 9's checkpoint of planet 4 at year 11,113.
+
+- **The mature record could not be built.** On the reviewed code, `g3.finish` passed 14 GB and ran for more than 48 minutes before it was stopped. The cost was in Python rows that no check reads one by one:
+  - every cold event, decoded on each pass;
+  - 14.5 million disease rows;
+  - 8.86 million arrivals and spells;
+  - 1.21 million first adoptions.
+- **What changed:**
+  - **The event store** knows each event's kind, so the record reads only the kinds it uses.
+  - **Adoption routes** are counted without building rows.
+  - **Holdings and first adoptions** are kept as columns.
+  - **Kept polities** are chosen from the table's arrays.
+  - **The disease rows and spells**, and the technique and per-band rows, go into files beside the record. The record holds the sums that checks 3, 5 and 10 read.
+
+  Building the record now takes about 4 minutes, at a peak of 9.43 GB. The record is 70 MiB (551 MiB before). A tool, `gates/record_compare.py`, built the record with both versions of the code from one checkpoint of planet 4 (26.1 million events): every part matched.
+- **The report on 100 copies** of that record, the worst case for the roster, took 50 minutes at a peak of 9.17 GB. The report holds polity rows as a table and keeps other long lists on disk until a check reads them. Its text is unchanged.
+- **Writing the record:** it is written whole or not at all, and an unreadable result is dropped with its checkpoint kept.
+- **Compressed results:** the published compressed results are read.
+- **The plan:** it describes what the code measures, and it collects the launch configuration in one place.
+- **A test aid:** `gates/memguard.py` stops a measurement before it starves the runner, and prints where the program was. The first trial lost its runner and every log.
+
+**After Codex's recheck of 049 (4 December 2026).**
+- **Companion files:** each record names its companions with size and sha256. They are checked at every copy, and a stage whose evidence fails keeps its checkpoints.
+- **The report job:** it is now `gates/report_job.sh`, rehearsed end to end on GitHub (profile mode -4).
+- **The rehearsal measured** 100 records with polity logs deepened to 2.46 million rows:
+  - download, 21 GB;
+  - report, 75 min at 9.07 GB;
+  - compressed records, 5.1 GB;
+  - the push, about 3 GB.
+  
+  GitHub refuses a single push over 2 GB, and the new guard stopped the job before trying. **The open decision (Ben):** where the gate's records are published.
+- **`recovered()`** now uses arrays: the same answers, 186 times faster.
+- **Negative result:** the earlier 100-copy trial (50 min) used a capped polity log and left out staging and publication. It under-measured both the time and the size of the results.
+
+**After Codex's second recheck of 049 and third of 048 (4 December 2026).**
+- **The report job** stops on any failed compression, commit or pack, and on an oversized file. Every published record is tested whole first.
+- **A failed upload of a stage's results** keeps its finished histories' checkpoints.
+- **A checkpoint's archive** must carry the fingerprint's recipe and match its sidecar's last stage.
+- **Still open for Ben:** where the gate's records are published, and how Check 11 treats chains through an unrecorded split reason.
+
+**Ben's decisions (4 December 2026).**
+- **The gate's records** are published as the assets of a GitHub release for the run. The report, the request and a manifest of the records go to `gate-results` in git.
+- **Check 11** keeps its pass mark, with the count of chains through an unrecorded split reason reported beside it.
+- **The release route was proven on GitHub (profile -5, run 47295544073).** It published three records to a throwaway release and branch, then downloaded and checked them against the manifest, and deleted the release and branch.
+
+**After Codex's third recheck of 049 and fourth of 048 (4 December 2026).**
+- **Releases:** each attempt of a gate run publishes to its own release, so a rerun never touches assets an earlier report names.
+- **Checking a release:** it is now checked by downloading it and comparing each asset's sha256 with the manifest.
+- **Checkpoints:** a sidecar names its archive by sha256, so a world and observations from two runs cannot be paired.
+- **Negative result:** my answer to the third recheck of 048 claimed that pairs from different runs were refused. That held only when the runs differed in identity or arithmetic.
+
+**After Codex's fourth recheck of 049 and fifth of 048 (4 December 2026).**
+- **Release checksums** are computed by one program that fails on any unreadable file, so a failed hash is never a blank that matches another blank.
+- **Checkpoints** continue only under the model parameters their stages recorded.
+- **After Codex's sixth recheck of 048:** the parameter digest ignores the order of mappings that the model reads by key. `GOOD_MATERIAL`, walked in order, keeps its order. A test keeps the list of walked mappings complete.
