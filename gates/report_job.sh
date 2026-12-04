@@ -5,6 +5,9 @@
 # The report reads only the records: the files beside them stay in the stages' companions-* artifacts, which the
 # download skips (recheck of review 049, finding 1). Free disk is printed at each phase, and a push larger than
 # GitHub allows (2 GB) is refused before it is tried.
+# Publication (Ben, 4 December 2026): the records, compressed, are the assets of a GitHub release for the run
+# (tag gate-<label>-<run id>); the report, the request and a manifest of the records (name, bytes, sha256) go to
+# the gate-results branch in git, which stays small. The release is checked whole before git names it.
 REQ=$1
 RC=0
 # the report's mapped tables and rows waiting on disk go to whichever disk has more room (as run_job.sh)
@@ -32,8 +35,49 @@ python -m gates.$GATE report > report.md || RC=$?
 if [ -n "$DUPS" ]; then echo "**Result files found in more than one artifact (not a verdict):** $DUPS" >> report.md; RC=6; fi
 phase "report written"
 cp "$REQ" request.json
-# publish from a separate clean clone of the results branch (the main checkout has local changes)
-rm -rf pub
+TAG="gate-$LABEL-${RUN_ID:-local}"
+rm -rf pub rel && mkdir rel
+# every record compressed and tested whole before anything is published: a failed gzip once left a cut file
+# committed with the job green (Codex's second recheck of review 049, finding 1)
+BAD=""
+for F in gates/results_$GATE/*.json; do
+  case "$(basename "$F")" in
+    run_*) G=rel/$(basename "$F").gz
+           { gzip -6 -c "$F" > "$G" && gzip -t "$G"; } || BAD="$BAD $(basename "$F")" ;;
+  esac
+done
+if [ -n "$BAD" ]; then
+  echo "not published: these records could not be compressed whole:$BAD" | tee -a report.md; exit 8
+fi
+# a release asset may be at most 2 GiB
+if find rel -size +1900M | grep -q .; then
+  echo "not published: a record is over 1.9 GB even compressed (a release asset may be at most 2 GiB)" | tee -a report.md
+  exit 4
+fi
+# the manifest: what the release must hold, and what a reader checks a download against
+( cd rel && for G in *; do [ -f "$G" ] && printf '%s\t%s\t%s\n' "$G" "$(stat -c %s "$G")" "$(sha256sum "$G" | cut -d' ' -f1)"; done ) \
+  > records.tsv || { echo "not published: the manifest could not be written" | tee -a report.md; exit 8; }
+phase "records to publish: $(wc -l < records.tsv) files, $(( $(du -sb rel | cut -f1) / 1048576 )) MiB"
+# the release first, checked against the manifest, so git never names records that are not there
+if [ "${REHEARSAL:-0}" != 1 ]; then
+  R=${GITHUB_REPOSITORY:?}
+  ok=0
+  for i in 1 2 3; do
+    if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
+      gh release upload "$TAG" rel/* --repo "$R" --clobber || continue
+    else
+      gh release create "$TAG" rel/* --repo "$R" --target "${SHA:?}" --title "Gate $LABEL, run ${RUN_ID:-}" \
+        --notes "The records of gate $LABEL, run ${RUN_ID:-}, commit ${SHA:-}, compressed. The report and records.tsv (sizes and sha256) are in results/$LABEL on the gate-results branch." || continue
+    fi
+    gh release view "$TAG" --repo "$R" --json assets --jq '.assets[] | "\(.name)\t\(.size)"' | sort > have.tsv \
+      && cut -f1,2 records.tsv | sort | cmp -s - have.tsv && { ok=1; break; }
+  done
+  if [ $ok != 1 ]; then
+    echo "not published: the release $TAG does not hold the records as listed after three attempts" | tee -a report.md; exit 9
+  fi
+  phase "release $TAG holds the $(wc -l < records.tsv) records"
+fi
+# publish the report from a separate clean clone of the results branch (the main checkout has local changes)
 if [ "${REHEARSAL:-0}" != 1 ] && git ls-remote --exit-code --heads "$REPO" gate-results >/dev/null; then
   git clone -q --depth 1 --branch gate-results "$REPO" pub
 else
@@ -41,43 +85,17 @@ else
   [ -n "$REPO" ] && git -C pub remote add origin "$REPO"
 fi
 rm -rf pub/results/$LABEL && mkdir -p pub/results/$LABEL
-cp report.md request.json pub/results/$LABEL/
-# every record compressed (the reports read .json.gz): git refuses files over 100 MiB, and one push may carry at
-# most 2 GB (Codex review 037, finding 3; recheck of review 049, finding 2)
-# Every step's status is checked: a failed gzip once left a cut file committed with the job green (Codex's second
-# recheck of review 049, finding 1), so each compressed record is also tested whole before anything is committed.
-BAD=""
-for F in gates/results_$GATE/*.json; do
-  case "$(basename "$F")" in
-    run_*) G=pub/results/$LABEL/$(basename "$F").gz
-           { gzip -6 -c "$F" > "$G" && gzip -t "$G"; } || BAD="$BAD $(basename "$F")" ;;
-    *) cp "$F" pub/results/$LABEL/ || BAD="$BAD $(basename "$F")" ;;
-  esac
+cp report.md request.json records.tsv pub/results/$LABEL/ || exit 8
+for F in gates/results_$GATE/*.json; do                # the small files beside the records (groups_*), as they are
+  case "$(basename "$F")" in run_*|request.json) ;; *) cp "$F" pub/results/$LABEL/ || exit 8 ;; esac
 done
-if [ -n "$BAD" ]; then
-  echo "not published: these files could not be written whole:$BAD" | tee -a report.md; exit 8
-fi
-if find pub/results/$LABEL -size +95M | grep -q .; then
-  echo "not published: a record is over 95 MiB even compressed (git refuses files over 100 MiB)" | tee -a report.md
-  exit 4
-fi
-echo "run ${RUN_ID:-} commit ${SHA:-}" > pub/results/$LABEL/RUN.txt
-NEW=$(du -sb pub/results/$LABEL | cut -f1)
-phase "results to publish: $((NEW / 1048576)) MiB"
+printf 'run %s commit %s\nrecords: release %s (gh release download %s --repo %s)\n' "${RUN_ID:-}" "${SHA:-}" \
+  "$TAG" "$TAG" "${GITHUB_REPOSITORY:-}" > pub/results/$LABEL/RUN.txt
 cd pub
 git config user.name "origins-gate"
 git config user.email "origins-gate@users.noreply.github.com"
 git add -A results/$LABEL && git commit -qm "Gate results: $LABEL (run ${RUN_ID:-})" \
   || { echo "not published: the results could not be committed" | tee -a ../report.md; exit 8; }
-# the push's size: the new objects, already compressed (gzip), so git's pack is about their size. The pipeline's
-# status is every command's, so a failed pack is not read as an empty one (second recheck of 049, finding 1)
-PACK=$(set -o pipefail; git rev-list --objects -1 HEAD -- results/$LABEL | git pack-objects --stdout -q | wc -c) \
-  && [ "${PACK:-0}" -gt 0 ] \
-  || { echo "not published: the push's size could not be measured" | tee -a ../report.md; exit 8; }
-echo "push of about $((PACK / 1048576)) MiB"
-if [ "$PACK" -gt 1900000000 ]; then
-  echo "the results are too large for one push to GitHub (2 GB): not published" | tee -a ../report.md; exit 7
-fi
-if [ "${REHEARSAL:-0}" = 1 ]; then echo "rehearsal: not pushed"; exit $RC; fi
+if [ "${REHEARSAL:-0}" = 1 ]; then echo "rehearsal: no release and no push"; exit $RC; fi
 ../gates/push_results.sh || RC=5          # not published: the job fails (review 046, finding 7)
 exit $RC

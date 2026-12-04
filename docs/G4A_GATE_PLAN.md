@@ -52,7 +52,7 @@ The G4a record is the G3 record, so G3's checks can be re-run on it (check 1). I
 - **Fall-off of goods (check 7).** At the end, each good's holdings per person by cell steps from its nearest source. Each year, the food given by partners in need, beside the share of bands short of food that year.
 - **The land (check 9).** At the end, for every lived-in cell: fertility, salt, slow and fast game, forest, the year its use began, whether it is irrigated, and the hunting pressure. Also the land's exposure census (`land_exp_*`) and the counts of `land_hunger` and `land_move` events.
 - **Writing against tenure (reported beside the checks, Ben, 21 November 2026).** The writing log (`writing_log`), every polity's history at tier 2 or above (kept whole), and writing's inventions with their stimulus.
-- **Traceability (check 11).** Sampled cause chains, 200 each, for inventions, losses, adoptions, goods' first arrivals, trade routes, new diseases and place names.
+- **Traceability (check 11).** Sampled cause chains, 200 each, for inventions, losses, adoptions, goods' first arrivals, trade routes, new diseases and place names. Each kind also records how many of its sampled chains pass through a group split with no recorded reason. **Decision (Ben, 4 December 2026):** the pass mark stays as planned (resolved references), and that count is reported beside it for each kind.
 
 **Files beside the record (Codex review 049, 4 December 2026).** Rows that no check reads one by one are kept beside each record, not in it, so a mature record stays small enough to build and to report on. Before the change, planet 4's record at year 11,113 could not be built within the runner's memory and would have been 551 MiB; now it takes about 4 minutes and is 70 MiB:
 - `run_….disease_log.npz` and `run_….disease_spells.npz`: the disease rows and spells. Check 10's sums are in the record (`disease_spell_tally`, `disease_contact`, `disease_log_rows`).
@@ -60,7 +60,14 @@ The G4a record is the G3 record, so G3's checks can be re-run on it (check 1). I
 
 These files are written before the record, and removed if the record is not written. The record names each with its size and sha256 (`companions`). A stage moves a finished history's record and its companions out (`gates/companions.py`), checking each copy against those sums; a history that fails this keeps its checkpoint and the stage fails (Codex's recheck of review 049, finding 1). The companions are kept in each stage's `companions-*` artifact (90 days). The report job does not download them (it reads only the records), and they are not on the results branch.
 
-**The report job (`gates/report_job.sh`).** It moves the records into place (one copy on disk), runs the report under memguard, compresses every record for the results branch, and refuses a push over GitHub's 2 GB limit before trying it. It prints free disk at each phase. The report on 100 copies of planet 4's mature record (the worst case for the roster) took 50 minutes at a peak of 9.17 GB; a rehearsal of the whole job on 100 distinct records with their polity logs deepened (`profile.yml`, mode -4) is recorded in the answer to the recheck of review 049.
+**The report job (`gates/report_job.sh`).** It moves the records into place (one copy on disk) and runs the report under memguard. Then it compresses every record and tests each whole.
+
+**Where the records are published (Ben, 4 December 2026).** The rehearsal's compressed records came to 5.1 GB, more than GitHub takes in one push (2 GB), and they would add about 3 GB to the repository per gate.
+- **The records** are the assets of a GitHub release, tag `gate-<label>-<run id>`. To fetch them: `gh release download gate-<label>-<run id> --repo b392da-sketch/origins`.
+- **In git**, on the `gate-results` branch under `results/<label>/`: the report, the request, `RUN.txt` (run, commit and release), and `records.tsv` (each record's name, bytes and sha256).
+- **The order:** the release is checked against the manifest before git names it. If the release lacks a record, nothing goes to git and the job fails.
+- **Failures:** any failed compression, commit or upload fails the job.
+- **Reading the records:** the reports read the `.json.gz` records as downloaded. It prints free disk at each phase. The report on 100 copies of planet 4's mature record (the worst case for the roster) took 50 minutes at a peak of 9.17 GB; a rehearsal of the whole job on 100 distinct records with their polity logs deepened (`profile.yml`, mode -4) is recorded in the answer to the recheck of review 049.
 
 ## How each check is measured (`gates/g4_report.py`)
 

@@ -84,3 +84,5 @@ The gate worker now refuses a checkpoint if any of its stages lacks `arith_recip
 **Check 11.** The counts are now in the record and the report, as Codex verified. Whether the pass mark should count chains through an unrecorded split reason is Ben's decision.
 
 **Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, and there the resume guard stops a history if the arithmetic differs.
+
+**Ben's decision on Check 11 (4 December 2026):** the pass mark stays as planned, and the count of chains through an unrecorded split reason is reported beside it for each kind. That is how the code behaves now. The decision is recorded in `docs/G4A_GATE_PLAN.md`.

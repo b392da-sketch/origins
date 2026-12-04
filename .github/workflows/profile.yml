@@ -123,7 +123,7 @@ jobs:
           REHEARSAL=1 gates/report_job.sh /tmp/request.json 2>&1 | tee out/rehearsal.txt || true
           echo "report job in $(( $(date +%s) - START )) s" | tee -a out/rehearsal.txt
           cp report.md out/rehearsal_report.md || true
-          du -sh pub/results/rehearsal | tee -a out/rehearsal.txt
+          du -sh rel | tee -a out/rehearsal.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

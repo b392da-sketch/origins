@@ -1567,3 +1567,7 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **A failed upload of a stage's results** keeps its finished histories' checkpoints.
 - **A checkpoint's archive** must carry the fingerprint's recipe and match its sidecar's last stage.
 - **Still open for Ben:** where the gate's records are published, and how Check 11 treats chains through an unrecorded split reason.
+
+**Ben's decisions (4 December 2026).**
+- **The gate's records** are published as the assets of a GitHub release for the run. The report, the request and a manifest of the records go to `gate-results` in git.
+- **Check 11** keeps its pass mark, with the count of chains through an unrecorded split reason reported beside it.

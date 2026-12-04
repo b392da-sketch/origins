@@ -1388,10 +1388,27 @@ class Rechecks049c(unittest.TestCase):
     """Codex's second recheck of review 049 (findings 1 and 2) and third recheck of review 048, 4 December 2026 (each
     failed on main 9746a37)."""
 
-    @staticmethod
-    def _report(wrap):
-        """The real gates/report_job.sh in rehearsal, with a stand-in gate whose report prints a line, one record of
-        64 KiB, and a wrapper named by `wrap` ("gzip" or "git") placed first on PATH (Codex's reproductions)."""
+    # a stand-in for gh: a release is a folder under $GHDIR; "drop" loses every asset (an upload that failed)
+    GH = r"""#!/bin/bash
+cmd="$1 $2"; tag="$3"; shift 3
+d="$GHDIR/$tag"
+case "$cmd" in
+  "release view")
+    [ -d "$d" ] || exit 1
+    if [ "$1" = --repo ] && [ "$3" = --json ]; then
+      for f in "$d"/*; do [ -f "$f" ] && printf '%s\t%s\n' "$(basename "$f")" "$(stat -c %s "$f")"; done
+    fi ;;
+  "release create"|"release upload")
+    mkdir -p "$d"
+    for a in "$@"; do case "$a" in --*) break ;; esac; [ "${GHMODE:-}" = drop ] || cp "$a" "$d/"; done ;;
+esac
+"""
+
+    @classmethod
+    def _report(cls, wrap=None, publish=False, mode=""):
+        """The real gates/report_job.sh with a stand-in gate whose report prints a line and one record of 64 KiB.
+        `wrap` ("gzip") puts a failing wrapper first on PATH (Codex's reproduction). With `publish`, the job runs
+        for real against a local bare repository and the stand-in gh above."""
         import json
         import os
         import shutil
@@ -1408,33 +1425,57 @@ class Rechecks049c(unittest.TestCase):
         (t / "req.json").write_text(json.dumps({"gate": "fakegate", "label": "x", "years": 1}))
         bin_ = t / "bin"
         bin_.mkdir()
-        real = shutil.which(wrap)
         if wrap == "gzip":      # writes the first ten bytes and fails, as Codex's wrapper
-            body = f'if [ "$1" = -t ]; then exec {real} "$@"; fi\n{real} "$@" | head -c 10; exit 1\n'
-        else:                   # only pack-objects fails
-            body = f'for a in "$@"; do [ "$a" = pack-objects ] && exit 1; done\nexec {real} "$@"\n'
-        (bin_ / wrap).write_text("#!/bin/bash\n" + body)
-        (bin_ / wrap).chmod(0o755)
-        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PYTHONPATH": str(t), "REHEARSAL": "1",
-               "REPO": "", "TMPDIR": str(t)}
+            real = shutil.which("gzip")
+            (bin_ / "gzip").write_text(f'#!/bin/bash\nif [ "$1" = -t ]; then exec {real} "$@"; fi\n'
+                                       f'{real} "$@" | head -c 10; exit 1\n')
+            (bin_ / "gzip").chmod(0o755)
+        (bin_ / "gh").write_text(cls.GH)
+        (bin_ / "gh").chmod(0o755)
+        bare = t / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PYTHONPATH": str(t), "TMPDIR": str(t),
+               "REHEARSAL": "0" if publish else "1", "REPO": str(bare) if publish else "",
+               "GHDIR": str(t / "releases"), "GHMODE": mode, "GITHUB_REPOSITORY": "o/r", "SHA": "abc", "RUN_ID": "7"}
         env.pop("ORIGINS_MEMGUARD", None)
         p = subprocess.run(["bash", "gates/report_job.sh", "req.json"], cwd=t, env=env, capture_output=True,
                            text=True)
         return p, t
 
-    def test_049r2_1_a_failed_gzip_fails_the_job_and_commits_nothing(self):
-        import subprocess
-        p, t = self._report("gzip")
+    def test_049r2_1_a_failed_gzip_fails_the_job_and_publishes_nothing(self):
+        p, t = self._report("gzip", publish=True)
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("could not be written whole", p.stdout)
-        log = subprocess.run(["git", "-C", str(t / "pub"), "log", "--oneline"], capture_output=True, text=True)
-        self.assertEqual(log.stdout.strip(), "")              # nothing committed
+        self.assertIn("could not be compressed whole", p.stdout)
+        self.assertFalse((t / "releases").exists())             # no release
+        self.assertFalse((t / "pub").exists())                  # and nothing for git
 
-    def test_049r2_1_a_failed_pack_is_not_read_as_empty(self):
-        p, _ = self._report("git")
-        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertNotIn("push of about 0 MiB", p.stdout)
-        self.assertIn("could not be measured", p.stdout)
+    def test_ben_records_go_to_a_release_and_the_report_to_git(self):
+        import gzip
+        import subprocess
+        p, t = self._report(publish=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rel = t / "releases" / "gate-x-7"
+        self.assertEqual(sorted(f.name for f in rel.iterdir()), ["run_w1_s1.json.gz"])
+        self.assertEqual(gzip.decompress((rel / "run_w1_s1.json.gz").read_bytes()),
+                         (t / "gates" / "results_fakegate" / "run_w1_s1.json").read_bytes())
+        ls = subprocess.run(["git", "-C", str(t / "remote.git"), "ls-tree", "-r", "--name-only", "gate-results"],
+                            capture_output=True, text=True).stdout.split()
+        self.assertEqual(sorted(ls), ["results/x/RUN.txt", "results/x/records.tsv", "results/x/report.md",
+                                      "results/x/request.json"])
+        tsv = subprocess.run(["git", "-C", str(t / "remote.git"), "show", "gate-results:results/x/records.tsv"],
+                             capture_output=True, text=True).stdout
+        import hashlib
+        b = (rel / "run_w1_s1.json.gz").read_bytes()
+        self.assertEqual(tsv, f"run_w1_s1.json.gz\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
+
+    def test_ben_a_release_without_its_records_publishes_no_report(self):
+        import subprocess
+        p, t = self._report(publish=True, mode="drop")
+        self.assertEqual(p.returncode, 9, p.stdout + p.stderr)
+        self.assertIn("does not hold the records", p.stdout)
+        r = subprocess.run(["git", "-C", str(t / "remote.git"), "rev-parse", "--verify", "-q", "gate-results"],
+                           capture_output=True)
+        self.assertNotEqual(r.returncode, 0)                    # git names no records that are not there
 
     def test_049r2_2_a_failed_results_upload_keeps_the_checkpoints(self):
         import re

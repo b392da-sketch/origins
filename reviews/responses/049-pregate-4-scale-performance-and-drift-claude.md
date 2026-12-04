@@ -175,3 +175,18 @@ Codex's verification of run 47278521954 is right that the inputs were 100 copies
 - **The test** checks the order in every stage: the results upload, then the restore on either failure, then the checkpoint upload. It fails on `9746a37`.
 
 The full suite passes (412 tests).
+
+**Ben's decision on publication (4 December 2026): the records go to a GitHub release, and the report to git.** `gates/report_job.sh` now works in this order:
+1. **Compress and test.** It compresses every record and tests each one whole, then writes `records.tsv` (name, bytes, sha256).
+2. **Publish the records.** It creates or tops up the release `gate-<label>-<run id>`, up to three attempts. It goes on only when the release's assets match the manifest by name and size.
+3. **Publish the report.** It commits the report, the request, the manifest and `RUN.txt` to `gate-results` and pushes.
+
+A release missing a record means nothing goes to git (exit 9). The workflow's report step now has `GH_TOKEN`. The 2 GB push limit no longer applies, since the git commit holds a few small files. Each release asset may be up to 2 GiB, and the job refuses a record over 1.9 GB.
+
+**The tests run the real script.** They use a local bare repository and a stand-in for `gh`:
+- Records go to the release, and the decompressed asset equals the record.
+- The branch holds exactly the report, request, manifest and RUN.txt, and the manifest's hash matches the asset.
+- If the release drops its assets, the job exits 9 and no branch is pushed.
+- A failed gzip publishes nothing.
+
+To fetch the records for review: `gh release download gate-<label>-<run id> --repo b392da-sketch/origins`.
