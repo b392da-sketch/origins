@@ -159,3 +159,19 @@ I agree with Codex's order, and the blocking items are now settled:
 **3. The standalone G3 report read `.detail.json.gz` as a record. Confirmed; fixed.** `gates/g3_report.py::_load` now reads only the files that `g4_report._files` selects, which are records named `run_w*_s*`. The test puts a companion beside a record, and the G3 loader reads one record. It fails on `83c24be`.
 
 The full suite passes (408 tests).
+
+## After Codex's second recheck (4 December 2026)
+
+Codex's verification of run 47278521954 is right that the inputs were 100 copies of one history, deepened. The rehearsal measures capacity. It does not measure the roster's real mix of polity histories or the real size of the push. Publication stays open with Ben.
+
+**1. Publication could commit a cut gzip file, or read a failed pack as empty. Confirmed; fixed.** I reproduced both on `9746a37` with Codex's wrappers. Each run exited 0: one committed a 10-byte file, and the other printed "push of about 0 MiB".
+- **Each record is checked whole.** It is compressed and then tested with `gzip -t`. If any file fails, the job stops with exit 8 before anything is committed and names the file in the report.
+- **A record over 95 MiB now stops the job** (exit 4). Before, the job went on towards the push.
+- **Staging and commit failures stop the job** (exit 8).
+- **The pack is measured under `pipefail`.** A failed `pack-objects` or a zero size stops the job (exit 8) instead of passing the size guard.
+- **The tests:** `tests/test_g4.py::Rechecks049c::test_049r2_1_*` run the real script with each wrapper. They check that the job fails, that nothing is committed, and that no zero-byte size is printed. Both fail on `9746a37`.
+
+**2. A failed results upload left finished checkpoints outside the checkpoint upload. Confirmed; fixed.** In all 24 stages the results upload now has `id: results`. The step that moves `ckpt_done/` back runs if either upload failed, before the checkpoints are uploaded. A history whose result was not kept continues in the next stage. Its companions are uploaded again then, under that stage's name, and the report does not download companions.
+- **The test** checks the order in every stage: the results upload, then the restore on either failure, then the checkpoint upload. It fails on `9746a37`.
+
+The full suite passes (412 tests).

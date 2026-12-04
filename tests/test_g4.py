@@ -1382,3 +1382,107 @@ class Rechecks049b(unittest.TestCase):
         finally:
             engine.step = real
         self.assertIn("recipe", str(e.exception))
+
+
+class Rechecks049c(unittest.TestCase):
+    """Codex's second recheck of review 049 (findings 1 and 2) and third recheck of review 048, 4 December 2026 (each
+    failed on main 9746a37)."""
+
+    @staticmethod
+    def _report(wrap):
+        """The real gates/report_job.sh in rehearsal, with a stand-in gate whose report prints a line, one record of
+        64 KiB, and a wrapper named by `wrap` ("gzip" or "git") placed first on PATH (Codex's reproductions)."""
+        import json
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        root = Path(__file__).resolve().parent.parent
+        t = Path(tempfile.mkdtemp())
+        (t / "gates").mkdir()
+        for f in ("report_job.sh", "push_results.sh", "__init__.py"):
+            shutil.copy(root / "gates" / f, t / "gates" / f)
+        (t / "gates" / "fakegate.py").write_text("print('# report')\n")
+        (t / "artifacts" / "run-w1s1").mkdir(parents=True)
+        (t / "artifacts" / "run-w1s1" / "run_w1_s1.json").write_text(json.dumps({"x": "y" * 65536}))
+        (t / "req.json").write_text(json.dumps({"gate": "fakegate", "label": "x", "years": 1}))
+        bin_ = t / "bin"
+        bin_.mkdir()
+        real = shutil.which(wrap)
+        if wrap == "gzip":      # writes the first ten bytes and fails, as Codex's wrapper
+            body = f'if [ "$1" = -t ]; then exec {real} "$@"; fi\n{real} "$@" | head -c 10; exit 1\n'
+        else:                   # only pack-objects fails
+            body = f'for a in "$@"; do [ "$a" = pack-objects ] && exit 1; done\nexec {real} "$@"\n'
+        (bin_ / wrap).write_text("#!/bin/bash\n" + body)
+        (bin_ / wrap).chmod(0o755)
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PYTHONPATH": str(t), "REHEARSAL": "1",
+               "REPO": "", "TMPDIR": str(t)}
+        env.pop("ORIGINS_MEMGUARD", None)
+        p = subprocess.run(["bash", "gates/report_job.sh", "req.json"], cwd=t, env=env, capture_output=True,
+                           text=True)
+        return p, t
+
+    def test_049r2_1_a_failed_gzip_fails_the_job_and_commits_nothing(self):
+        import subprocess
+        p, t = self._report("gzip")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("could not be written whole", p.stdout)
+        log = subprocess.run(["git", "-C", str(t / "pub"), "log", "--oneline"], capture_output=True, text=True)
+        self.assertEqual(log.stdout.strip(), "")              # nothing committed
+
+    def test_049r2_1_a_failed_pack_is_not_read_as_empty(self):
+        p, _ = self._report("git")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("push of about 0 MiB", p.stdout)
+        self.assertIn("could not be measured", p.stdout)
+
+    def test_049r2_2_a_failed_results_upload_keeps_the_checkpoints(self):
+        import re
+        root = Path(__file__).resolve().parent.parent
+        wf = (root / ".github" / "workflows" / "gate.yml").read_text()
+        jobs = re.split(r"\n  (?=[a-z0-9_-]+:\n)", wf)
+        stages = [j for j in jobs if "id: evidence" in j]
+        self.assertEqual(len(stages), 24)
+        for j in stages:
+            # the results upload has an id, and the restore runs when either upload failed, before the checkpoints'
+            up = j.index("id: results")
+            keep = j.index("steps.results.outcome == 'failure'")
+            ck = j.index("path: /tmp/ckpt", keep)
+            self.assertLess(up, keep)
+            self.assertLess(keep, ck)
+
+    def test_048r3_an_archive_must_match_its_sidecar(self):
+        import json
+        import tempfile
+        from origins import engine, persist
+        from gates import g0, g2, g4
+        for case in ("no recipe in the archive", "another fingerprint"):
+            d = Path(tempfile.mkdtemp())
+            w = World.new(1, 1, g0._planet(1))
+            w.label = ""
+            env = g0._env()
+            pr = g2.new_probe()
+            pr["arm"] = ""
+            pr["stage_envs"] = [{**env, "from_year": int(w.year)}]   # a current sidecar
+            real_env = persist.environment
+            if case == "no recipe in the archive":
+                persist.environment = lambda: {k: v for k, v in real_env().items() if k != "arith_recipe"}
+            else:
+                persist.environment = lambda: {**real_env(), "arith": "0000000000000000"}
+            try:
+                (d / "w1_s1.zip").write_bytes(persist.to_bytes(w))
+            finally:
+                persist.environment = real_env
+            (d / "w1_s1.json").write_text(json.dumps({"t": int(w.t), "seconds": 0.0, "probe": pr, "arm": ""}))
+            real = engine.step
+
+            def stop(*_):
+                raise AssertionError(f"continued an archive that does not match its sidecar ({case})")
+            engine.step = stop
+            try:
+                with self.assertRaises(RuntimeError, msg=case) as e:
+                    g4.worker([(1, 1)], 60, d, "")
+            finally:
+                engine.step = real
+            # the first is the new check; the second was already stopped by the load warning, and stays stopped
+            self.assertIn("does not match its sidecar" if case.startswith("no") else "not continued", str(e.exception))

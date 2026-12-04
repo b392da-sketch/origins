@@ -84,16 +84,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.evidence.outcome != 'failure'                                  # keep finished siblings' results even if one history failed
         with:
           name: ${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4            # a history that ran out of time carries on in the next stage
         if: always()
@@ -142,16 +144,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: more-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -210,16 +214,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: last-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -278,16 +284,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage4-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -346,16 +354,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage5-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -414,16 +424,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage6-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -482,16 +494,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage7-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -550,16 +564,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage8-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -618,16 +634,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage9-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -686,16 +704,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage10-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -754,16 +774,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage11-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -822,16 +844,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage12-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -890,16 +914,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage13-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -958,16 +984,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage14-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1026,16 +1054,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage15-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1094,16 +1124,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage16-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1162,16 +1194,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage17-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1230,16 +1264,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage18-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1298,16 +1334,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage19-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1366,16 +1404,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage20-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1434,16 +1474,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage21-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1502,16 +1544,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage22-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1570,16 +1614,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage23-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'
@@ -1640,16 +1686,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        id: results
         if: always() && steps.need.outputs.go == '1' && steps.evidence.outcome != 'failure'
         with:
           name: stage24-${{ matrix.name }}
           path: out/
           if-no-files-found: ignore
           retention-days: 30
-      - name: keep finished histories' checkpoints if their evidence was not kept
-        if: always() && steps.evidence.outcome == 'failure'
+      - name: keep finished histories' checkpoints if their evidence or results were not kept
+        if: always() && (steps.evidence.outcome == 'failure' || steps.results.outcome == 'failure')
         run: |
-          # their records are not uploaded either, so they continue from their checkpoints in the next stage
+          # their records may not be uploaded, so they continue from their checkpoints in the next stage (second
+          # recheck of review 049, finding 2: a failed results upload left them out of the checkpoint upload)
           mkdir -p /tmp/ckpt && mv /tmp/ckpt_done/* /tmp/ckpt/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.need.outputs.go == '1'

@@ -44,23 +44,36 @@ rm -rf pub/results/$LABEL && mkdir -p pub/results/$LABEL
 cp report.md request.json pub/results/$LABEL/
 # every record compressed (the reports read .json.gz): git refuses files over 100 MiB, and one push may carry at
 # most 2 GB (Codex review 037, finding 3; recheck of review 049, finding 2)
+# Every step's status is checked: a failed gzip once left a cut file committed with the job green (Codex's second
+# recheck of review 049, finding 1), so each compressed record is also tested whole before anything is committed.
+BAD=""
 for F in gates/results_$GATE/*.json; do
   case "$(basename "$F")" in
-    run_*) gzip -6 -c "$F" > pub/results/$LABEL/$(basename "$F").gz ;;
-    *) cp "$F" pub/results/$LABEL/ ;;
+    run_*) G=pub/results/$LABEL/$(basename "$F").gz
+           { gzip -6 -c "$F" > "$G" && gzip -t "$G"; } || BAD="$BAD $(basename "$F")" ;;
+    *) cp "$F" pub/results/$LABEL/ || BAD="$BAD $(basename "$F")" ;;
   esac
 done
-if find pub/results/$LABEL -size +95M | grep -q .; then echo "a record is over 95 MiB even compressed"; RC=4; fi
+if [ -n "$BAD" ]; then
+  echo "not published: these files could not be written whole:$BAD" | tee -a report.md; exit 8
+fi
+if find pub/results/$LABEL -size +95M | grep -q .; then
+  echo "not published: a record is over 95 MiB even compressed (git refuses files over 100 MiB)" | tee -a report.md
+  exit 4
+fi
 echo "run ${RUN_ID:-} commit ${SHA:-}" > pub/results/$LABEL/RUN.txt
 NEW=$(du -sb pub/results/$LABEL | cut -f1)
 phase "results to publish: $((NEW / 1048576)) MiB"
 cd pub
 git config user.name "origins-gate"
 git config user.email "origins-gate@users.noreply.github.com"
-git add -A results/$LABEL
-git commit -qm "Gate results: $LABEL (run ${RUN_ID:-})"
-# the push's size: the new objects, already compressed (gzip), so git's pack is about their size
-PACK=$(git rev-list --objects -1 HEAD -- results/$LABEL | git pack-objects --stdout -q 2>/dev/null | wc -c)
+git add -A results/$LABEL && git commit -qm "Gate results: $LABEL (run ${RUN_ID:-})" \
+  || { echo "not published: the results could not be committed" | tee -a ../report.md; exit 8; }
+# the push's size: the new objects, already compressed (gzip), so git's pack is about their size. The pipeline's
+# status is every command's, so a failed pack is not read as an empty one (second recheck of 049, finding 1)
+PACK=$(set -o pipefail; git rev-list --objects -1 HEAD -- results/$LABEL | git pack-objects --stdout -q | wc -c) \
+  && [ "${PACK:-0}" -gt 0 ] \
+  || { echo "not published: the push's size could not be measured" | tee -a ../report.md; exit 8; }
 echo "push of about $((PACK / 1048576)) MiB"
 if [ "$PACK" -gt 1900000000 ]; then
   echo "the results are too large for one push to GitHub (2 GB): not published" | tee -a ../report.md; exit 7

@@ -485,6 +485,9 @@ def from_file(src, planet=None) -> World:
         w = World(planet, meta["run_seed"])
         w.label = meta.get("label")
         saved_env = meta.get("env")
+        # kept on the object, not in its state (it is not saved back): the gate's worker checks it against the
+        # checkpoint's sidecar (Codex's third recheck of review 048)
+        w.__dict__["_saved_env"] = saved_env
         w.load_warning = ""
         now = environment()
         if saved_env and (saved_env.get("python"), saved_env.get("numpy")) != (now["python"], now["numpy"]):

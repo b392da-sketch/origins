@@ -69,3 +69,18 @@ The pass mark is unchanged: every sampled chain's references resolve, as the app
 The gate worker now refuses a checkpoint if any of its stages lacks `arith_recipe`. It stops before stepping, as it does for unlabeled archives. Every checkpoint the fresh gate writes carries the marker. The general loader (`persist.from_file`) still reads a missing marker as recipe 1. That matters only when an intermediate save from 3 December is restored outside the gate, and the gate does not do that.
 
 **Not yet tested across two runners.** A history handed between two runners under the pinned settings is still unmeasured; Codex is right about that. The gate's first stages will be the first such handoffs, and the resume guard stops a history if the arithmetic differs.
+
+## After Codex's third recheck (4 December 2026)
+
+**A current sidecar beside an archive from before 4 December let the archive skip the fingerprint comparison. Confirmed; fixed.** I reproduced it on `9746a37`. An archive saved without the recipe marker, beside a current sidecar with the same identity, reached `engine.step`.
+- **The fix:** the loader keeps the archive's own environment on the object. It is not part of the state and is not saved back. The worker now continues a checkpoint only if two things hold:
+  - the archive itself carries the recipe;
+  - its fingerprint equals the one its sidecar's last stage recorded.
+  
+  A pair from different runs, or a sidecar from another stage, is therefore refused before stepping (`gates/g4.py::worker`).
+- **The test:** `tests/test_g4.py::Rechecks049c::test_048r3_an_archive_must_match_its_sidecar` writes an archive without the recipe beside a current sidecar, and the worker stops. A second case has an archive with another fingerprint, which the load warning already stopped and still stops. The test fails on `9746a37`.
+- **Replay:** the hashes are unchanged, and `tests/test_m0.py::Replay` passes.
+
+**Check 11.** The counts are now in the record and the report, as Codex verified. Whether the pass mark should count chains through an unrecorded split reason is Ben's decision.
+
+**Replay across two hosted runners** is still unmeasured. It will first be seen in the gate, and there the resume guard stops a history if the arithmetic differs.

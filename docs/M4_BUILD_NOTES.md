@@ -1561,3 +1561,9 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
   GitHub refuses a single push over 2 GB, and the new guard stopped the job before trying. **The open decision (Ben):** where the gate's records are published.
 - **`recovered()`** now uses arrays: the same answers, 186 times faster.
 - **Negative result:** the earlier 100-copy trial (50 min) used a capped polity log and left out staging and publication. It under-measured both the time and the size of the results.
+
+**After Codex's second recheck of 049 and third of 048 (4 December 2026).**
+- **The report job** stops on any failed compression, commit or pack, and on an oversized file. Every published record is tested whole first.
+- **A failed upload of a stage's results** keeps its finished histories' checkpoints.
+- **A checkpoint's archive** must carry the fingerprint's recipe and match its sidecar's last stage.
+- **Still open for Ben:** where the gate's records are published, and how Check 11 treats chains through an unrecorded split reason.
