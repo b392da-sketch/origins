@@ -1654,6 +1654,35 @@ else:
             engine.step, P.SILER_A2 = real, old
         self.assertIn("model parameters", str(e.exception))
 
+    def test_048r6_the_parameters_digest_ignores_order_only_where_the_model_does(self):
+        import re
+        from origins import params as P
+        from gates import g4
+        base = g4._params_digest()
+        old_bare, old_mat = P.PLACE_BARE, P.GOOD_MATERIAL
+        try:
+            P.PLACE_BARE = dict(reversed(list(old_bare.items())))     # Codex's reordered override: the same model
+            self.assertEqual(g4._params_digest(), base)
+            P.PLACE_BARE = {**old_bare, "river": old_bare["river"] + 0.01}   # a changed value: another model
+            self.assertNotEqual(g4._params_digest(), base)
+            P.PLACE_BARE = old_bare
+            P.GOOD_MATERIAL = dict(reversed(list(old_mat.items())))   # walked in order, a later good wins
+            self.assertNotEqual(g4._params_digest(), base)
+        finally:
+            P.PLACE_BARE, P.GOOD_MATERIAL = old_bare, old_mat
+        # every parameter mapping the code walks is classed by hand as order-sensitive or reviewed order-free
+        root = Path(__file__).resolve().parent.parent
+        mappings = {k for k in dir(P) if k.isupper() and isinstance(getattr(P, k), dict)}
+        walked = set()
+        for f in list((root / "origins").rglob("*.py")) + list((root / "gates").rglob("*.py")):
+            txt = f.read_text()
+            for m in re.finditer(r'P\.([A-Z_0-9]+)\.(?:items|keys|values)\(\)|for [^\n]* in P\.([A-Z_0-9]+)\b'
+                                 r'|getattr\(P, "([A-Z_0-9]+)"[^)]*\)\.(?:items|keys|values)\(\)'
+                                 r'|(?:list|sorted|tuple)\(P\.([A-Z_0-9]+)\)', txt):
+                walked |= {g for g in m.groups() if g}
+        walked &= mappings
+        self.assertEqual(walked - g4._ORDER_MATTERS - g4._ORDER_FREE_WALKS, set())
+
     def test_049r2_2_a_failed_results_upload_keeps_the_checkpoints(self):
         import re
         root = Path(__file__).resolve().parent.parent

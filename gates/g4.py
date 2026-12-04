@@ -737,12 +737,29 @@ def _same_arithmetic(stages, env, name):
                                f"({st['arith']}, {st.get('numeric')}): the history would not replay; not continued")
 
 
+# Mappings among the parameters whose order the simulation can feel: GOOD_MATERIAL is walked in order and a later
+# good overwrites an earlier one's material column. Every other mapping is read by key, or walked with each key
+# acting alone (TECH_STIMULUS), so its order is not part of the model (Codex's sixth recheck of review 048: a
+# reordered PLACE_BARE stopped a resume). tests/test_g4.py checks that every mapping walked in the code is listed.
+_ORDER_MATTERS = {"GOOD_MATERIAL"}
+_ORDER_FREE_WALKS = {"TECH_STIMULUS"}
+
+
+def _canon(v, ordered=False):
+    if isinstance(v, dict):
+        items = [(repr(k), _canon(x)) for k, x in v.items()]
+        return ["dict", items if ordered else sorted(items)]
+    if isinstance(v, (list, tuple)):
+        return [type(v).__name__, [_canon(x) for x in v]]
+    return repr(v)
+
+
 def _params_digest():
     """A digest of every model parameter as the run sees it, after the request's overrides (ORIGINS_PARAMS): a
     stage records it, and a checkpoint continues only under the same parameters (Codex's fifth recheck of 048)."""
     import hashlib
     from origins import params as P
-    vals = {k: repr(getattr(P, k)) for k in sorted(dir(P)) if k.isupper()}
+    vals = {k: _canon(getattr(P, k), k in _ORDER_MATTERS) for k in sorted(dir(P)) if k.isupper()}
     return hashlib.sha256(json.dumps(vals, sort_keys=True).encode()).hexdigest()[:16]
 
 
