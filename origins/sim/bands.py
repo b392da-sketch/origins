@@ -87,6 +87,11 @@ def fission_and_merge(w):
         if 0 < s <= limit and (s < P.STRESS_FISSION_MIN or b.last_ratio >= P.STRESS_FISSION_RATIO):
             continue
         if s == 0:
+            if b.mode == "group" and w.groups.total(b.group) > 0:
+                # emptied before this pass but joined since by people moving in from a neighbouring group earlier in
+                # it (groups.transfer, below): a living population again, not ended. Until 5 December 2026 it was
+                # ended with them inside, a population with no band (G4a, planet 5 seed 9, year 2638)
+                continue
             end_band(w, b, "no surviving members")
             continue
         stressed = s >= P.STRESS_FISSION_MIN and b.last_ratio < P.STRESS_FISSION_RATIO
@@ -367,6 +372,10 @@ def fold_distant(w):
 
 
 def end_band(w, b, why, log=True):
+    if b.mode == "group" and 0 <= b.group < w.groups.n and w.groups.active[b.group] and w.groups.total(b.group) > 0:
+        # a band ends only when nobody is left in it, or after its people have been moved (merge): people left in an
+        # ended band's group row would live on with no band (G4a, 5 December 2026)
+        raise RuntimeError(f"band {b.id} would end ({why}) with {w.groups.total(b.group):.0f} people in its group row")
     b.alive = False
     if b.mode == "group" and b.group >= 0 and b.group < w.groups.n and w.groups.active[b.group]:
         G = w.groups                                     # an ended band's group row ends with it (Codex review 035)
