@@ -21,7 +21,7 @@ Either way, the record says `completed` with no invariant failures. Worse, `grou
 - `live_sizes` refuses to credit it to another band;
 - a clean world passes.
 
-The first two fail on `fc6440a`. The full suite's result is given below.
+The first two fail on `fc6440a`. The full suite passes (425 tests).
 
 **Fresh starts for every arm.** Agreed: the relaunch starts all 100 histories fresh, so no state from before the fix is carried. I add nothing that changes the fission path, so Codex's 30-year digest control still applies.
 
