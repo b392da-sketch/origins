@@ -22,6 +22,27 @@ def begin_tick(w):
                 "eaten": w.ledger["eaten"], "spoiled": w.ledger["spoiled"], "farmed": w.ledger.get("farmed", 0.0)}
 
 
+def check_group_owners(w, alive_band=None):
+    """Every group row holding people maps to a living band, whether or not the band's institutional rows can still
+    be read (Codex review 050: a group ended with people inside passed every check before). Run at every tick's end,
+    and once more when a record is written, so a continued checkpoint that is already finished is checked too (its
+    recheck, finding 1)."""
+    if alive_band is None:
+        alive_band = np.zeros(w.next_band, dtype=bool)
+        for b in w.living_bands():
+            alive_band[b.id] = True
+    G = w.groups
+    rows = G.rows()
+    if not len(rows):
+        return True
+    held = rows[(G.F[rows].sum(1) + G.M[rows].sum(1)) > 0]
+    gb = G.band[held].astype(np.int64)
+    if len(held) and ((gb < 0) | (gb >= len(alive_band)) | ~alive_band[np.clip(gb, 0, len(alive_band) - 1)]).any():
+        w.invariant_failures.append(f"t={w.t}: people in group rows of ended bands")
+        return False
+    return True
+
+
 def end_tick(w):
     p = w.people
     if w.quarter == 0:
@@ -70,13 +91,7 @@ def end_tick(w):
     idx = w.alive_idx()
     if len(idx) and not alive_band[p.band[idx]].all():
         w.invariant_failures.append(f"t={w.t}: people in ended bands")
-    if len(rows):
-        # and in group rows: every row holding people maps to a living band, whether or not the band's institutional
-        # rows can still be read (Codex review 050: a group ended with people inside passed every check before)
-        held = rows[(G.F[rows].sum(1) + G.M[rows].sum(1)) > 0]
-        gb = G.band[held].astype(np.int64)
-        if len(held) and ((gb < 0) | (gb >= len(alive_band)) | ~alive_band[np.clip(gb, 0, len(alive_band) - 1)]).any():
-            w.invariant_failures.append(f"t={w.t}: people in group rows of ended bands")
+    check_group_owners(w, alive_band)
     if w.quarter == P.TICKS_PER_YEAR - 1:
         record_year(w)
 

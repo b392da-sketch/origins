@@ -621,6 +621,8 @@ def finish(w, ws, rs, seconds, pr, tag):
 
     def part(what):
         st[0] = step(what, st[0])
+    from origins.sim import observe
+    observe.check_group_owners(w)          # also when no tick ran in this job (Codex's recheck of review 050, 1)
     rec = g3.finish(w, ws, rs, seconds, pr, True, write=False, step=part)
     part("G3 part done")
     extras(w, pr, rec, np.random.default_rng([ws, rs, 41]), step=part)

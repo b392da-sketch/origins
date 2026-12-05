@@ -95,3 +95,40 @@ class Review050(unittest.TestCase):
         observe.begin_tick(w)
         observe.end_tick(w)
         self.assertEqual(w.invariant_failures[before:], [])
+
+
+class Recheck050(unittest.TestCase):
+    """Codex's recheck of review 050."""
+
+    def test_1_a_record_written_without_a_tick_still_checks_owners(self):
+        from gates import g2, g4
+        w = world()
+        b = w.living_bands()[0]
+        groups.fold(w, b)
+        b.alive = False                               # an old checkpoint's ghost, continued with nothing left to run
+        w.bands_changed()
+        import json
+        import tempfile
+        from pathlib import Path
+        pr = g2.new_probe()
+        pr["arm"] = ""
+        out, g4.OUT = g4.OUT, Path(tempfile.mkdtemp())
+        try:
+            try:
+                g4.finish(w, 1, 1, 0.0, pr, "")
+            except RuntimeError as e:                 # a writer that stops on it is as good as one that records it
+                self.assertIn("not living", str(e))
+                return
+            rec = json.loads((g4.OUT / "run_w1_s1.json").read_text())
+        finally:
+            g4.OUT = out
+        self.assertGreater(rec["invariant_failures"], 0)
+        self.assertTrue(any("group rows of ended bands" in f for f in rec["invariant_examples"]))
+
+    def test_2_a_negative_owner_id_is_not_counted_under_another_band(self):
+        w = world()
+        b = w.living_bands()[0]
+        groups.fold(w, b)
+        w.groups.band[b.group] = -1
+        with self.assertRaises(RuntimeError):
+            w.live_sizes()
