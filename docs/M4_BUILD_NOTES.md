@@ -1369,6 +1369,7 @@ The band rows now hold about 24,000 slots: tens of megabytes in all. **What now 
 
   This is the scaling the scale design note (approved 27 November 2026) is to address. It bears on how far planet-4 histories get in a gate's ten stages.
 - **Empty group rows outliving their band:** 23 of them in the planet-3 save at year 9,910. They are harmless, but nothing clears them.
+- **People in a band that had ended (found by G4a run 1, 5 December 2026):** a group emptied earlier in a tick, then joined by people moving in from a neighbouring group during the fission pass, was ended as having "no surviving members" from the size read as the pass began, with those people inside. Before the November row fold nothing noticed: they lived on in a row with no band. With the fold, the next births pass stopped the history. **Done:** fixed, and `end_band` now refuses to end a group band that holds people (review request 050).
 
 All values are starting values.
 
@@ -1583,3 +1584,23 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Release checksums** are computed by one program that fails on any unreadable file, so a failed hash is never a blank that matches another blank.
 - **Checkpoints** continue only under the model parameters their stages recorded.
 - **After Codex's sixth recheck of 048:** the parameter digest ignores the order of mappings that the model reads by key. `GOOD_MATERIAL`, walked in order, keeps its order. A test keeps the list of walked mappings complete.
+
+
+**G4a run 1 stopped (5 December 2026, a negative result).**
+- **The run:** [47338682252](https://github.com/b392da-sketch/origins/actions/runs/47338682252), code `d9fce55`. Ben approved cancelling it about 20 hours in.
+- **The failures:** eight histories had stopped, and seven logs show the same simulation fault (above). Four stopped in stage 1, in the first few thousand years, and four in stage 2.
+- **No other kind of failure:** none on memory, disk, staging, checkpoint checks or publication.
+- **Next:** the fix (`wip-ghost`, commit `f6f81b2`) goes to Codex as review request 050 before the relaunch, which needs Ben's go-ahead.
+
+**After Codex review 050 (5 December 2026).**
+- **A ghost row could escape the crash.** Through a retained polity seat, or in the last season, a history could finish with people in an ended band's row and no invariant failure. `live_sizes` then credited those people to the last living band.
+- **Now guarded** (commit `8461a93`):
+  - an invariant every tick, that each group row holding people maps to a living band;
+  - `live_sizes` raises rather than misattribute.
+- **G3 run 3, a finding after closure:** one snapshot of 1,531 shows a 2-person gap between population and speakers, at planet 4 seed 2 without institutions, year 23,000. That fits an orphan row. The records set no bound on other ticks or histories, and no verdict change has been shown (Codex's recheck corrected my earlier "too small to move a verdict"). G3 stays closed.
+- **G4a pilots:** they cannot be counted now, because the saves are gone.
+- **A correction:** the 23 empty rows noted at year 9,910 are unrelated, since they held no people.
+- **The relaunch** starts every history fresh.
+- **After Codex's recheck of 050:**
+  - the owner check also runs when a record is written, so a continued checkpoint with no tick left is checked;
+  - `live_sizes` validates stored owner ids before indexing.

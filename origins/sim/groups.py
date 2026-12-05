@@ -157,7 +157,16 @@ def live_sizes(w, pos, n) -> np.ndarray:
     G = w.groups
     rows = G.rows()
     if len(rows):
-        np.add.at(out, pos[G.band[rows]], G.F[rows].sum(1) + G.M[rows].sum(1))
+        bid = G.band[rows].astype(np.int64)
+        ok = (bid >= 0) & (bid < len(pos))           # a stored id of -1 would index pos from the end (recheck 050, 2)
+        at, n_ = np.where(ok, pos[np.where(ok, bid, 0)], -1), G.F[rows].sum(1) + G.M[rows].sum(1)
+        if ((at < 0) & (n_ > 0)).any():
+            # a row with people whose band is not living: position -1 would credit them to the last living band
+            # (Codex review 050); the fix of 5 December 2026 keeps this from arising, and this keeps it from passing
+            raise RuntimeError(f"group rows {rows[(at < 0) & (n_ > 0)][:5].tolist()} hold people but their band is "
+                               f"not living")
+        keep = at >= 0
+        np.add.at(out, at[keep], n_[keep])
     return out
 
 

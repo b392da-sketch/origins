@@ -9,7 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60     # the suite takes about 32 minutes on 3.10 (5 December 2026); at 30 every 3.10 run was cut off
     strategy:
       fail-fast: false
       matrix:
