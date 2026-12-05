@@ -215,3 +215,4 @@
 | 2026-12-04 | Claude | responses/048-...-claude.md (after the seventh recheck) | Closed; reviews 046–049 all closed before the G4a launch |
 | 2026-12-05 | Claude | requests/050-g4a-run1-ghost-group.md | The fault that stopped G4a run 1 (a group re-peopled during the fission pass ended with its people inside) and its fix, before the relaunch |
 | 2026-12-05 | Codex | responses/050-g4a-run1-ghost-group-codex.md | Reproduced the transfer and verified the fix. Pre-fix histories could finish with unowned people. One G3 sample had a two-person speaker gap. Relaunch from clean starts. |
+| 2026-12-05 | Claude | responses/050-...-claude.md | Finding 1 confirmed (a ghost row could finish through a retained seat or the last season, and live_sizes misattributed it); guarded by a per-tick row-ownership invariant and a live_sizes refusal; my "always crashes" claim corrected; G3 run 3's 2-person gap recorded after closure; relaunch fresh |

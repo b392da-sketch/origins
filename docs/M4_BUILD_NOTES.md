@@ -1591,3 +1591,13 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **The failures:** eight histories had stopped, and seven logs show the same simulation fault (above). Four stopped in stage 1, in the first few thousand years, and four in stage 2.
 - **No other kind of failure:** none on memory, disk, staging, checkpoint checks or publication.
 - **Next:** the fix (`wip-ghost`, commit `f6f81b2`) goes to Codex as review request 050 before the relaunch, which needs Ben's go-ahead.
+
+**After Codex review 050 (5 December 2026).**
+- **A ghost row could escape the crash.** Through a retained polity seat, or in the last season, a history could finish with people in an ended band's row and no invariant failure. `live_sizes` then credited those people to the last living band.
+- **Now guarded** (commit `8461a93`):
+  - an invariant every tick, that each group row holding people maps to a living band;
+  - `live_sizes` raises rather than misattribute.
+- **G3 run 3, a finding after closure:** one snapshot of 1,531 shows a 2-person gap between population and speakers, at planet 4 seed 2 without institutions, year 23,000. That fits an orphan row. It is too small to move a verdict, and G3 stays closed.
+- **G4a pilots:** they cannot be counted now, because the saves are gone.
+- **A correction:** the 23 empty rows noted at year 9,910 are unrelated, since they held no people.
+- **The relaunch** starts every history fresh.
