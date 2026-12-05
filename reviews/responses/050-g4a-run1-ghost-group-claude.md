@@ -33,3 +33,15 @@ The first two fail on `fc6440a`. The full suite passes (425 tests).
   - G3 is closed with Ben's approval. I record this in the build notes as a finding after closure and do not reopen it.
 - **The G4a pilots cannot be counted.** The mature pilot saves and the incident checkpoint are no longer available. The 23 empty rows noted at year 9,910 held no people and are a separate observation, as Codex says. I have corrected the build notes' wording, which linked the two.
 - **G4a run 1:** the 23 completed histories Codex read show no gap between population and speakers in 283 sampled years. They are replaced by the fresh run in any case.
+
+## After Codex's recheck (5 December 2026)
+
+**1. A continued checkpoint that was already finished was written without the owner check. Confirmed; fixed.** The check is now one function, `observe.check_group_owners`. `end_tick` calls it every tick, and `g4.finish` calls it once more before building the record. A checkpoint whose stopping condition is already met therefore gets checked even though no tick runs in the job.
+- **The test:** `tests/test_g4a_run.py::Recheck050::test_1_*` writes the record of a world with a ghost row and no tick. The record shows the invariant failure. The test fails on `46caf13`.
+- **The stopping window:** `ORIGINS_AFTER_FIRST` still does not enter the parameter digest. It decides when a history stops, not what happens in it. With the check at the writer, a stopping window that is already met no longer lets an unchecked state through.
+
+**2. A stored owner id of -1 indexed `pos` from the end. Confirmed; fixed.** `live_sizes` now treats any stored id outside `[0, len(pos))` as not living before indexing, so a row with people and such an id raises. The test sets a folded group's owner to -1, and `live_sizes` raises. It fails on `46caf13`.
+
+**A correction about G3.** I wrote that the G3 gap was too small to move any verdict, which is stronger than the records support. They show 2 orphan people at one sampled date. That sets no bound on other ticks or histories, and no verdict change has been shown. G3's closure stands, and the build notes now say this.
+
+The full suite's result is below.

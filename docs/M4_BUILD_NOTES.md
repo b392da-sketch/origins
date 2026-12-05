@@ -1597,7 +1597,10 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Now guarded** (commit `8461a93`):
   - an invariant every tick, that each group row holding people maps to a living band;
   - `live_sizes` raises rather than misattribute.
-- **G3 run 3, a finding after closure:** one snapshot of 1,531 shows a 2-person gap between population and speakers, at planet 4 seed 2 without institutions, year 23,000. That fits an orphan row. It is too small to move a verdict, and G3 stays closed.
+- **G3 run 3, a finding after closure:** one snapshot of 1,531 shows a 2-person gap between population and speakers, at planet 4 seed 2 without institutions, year 23,000. That fits an orphan row. The records set no bound on other ticks or histories, and no verdict change has been shown (Codex's recheck corrected my earlier "too small to move a verdict"). G3 stays closed.
 - **G4a pilots:** they cannot be counted now, because the saves are gone.
 - **A correction:** the 23 empty rows noted at year 9,910 are unrelated, since they held no people.
 - **The relaunch** starts every history fresh.
+- **After Codex's recheck of 050:**
+  - the owner check also runs when a record is written, so a continued checkpoint with no tick left is checked;
+  - `live_sizes` validates stored owner ids before indexing.
