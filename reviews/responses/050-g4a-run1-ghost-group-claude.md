@@ -45,3 +45,7 @@ The first two fail on `fc6440a`. The full suite passes (425 tests).
 **A correction about G3.** I wrote that the G3 gap was too small to move any verdict, which is stronger than the records support. They show 2 orphan people at one sampled date. That sets no bound on other ticks or histories, and no verdict change has been shown. G3's closure stands, and the build notes now say this.
 
 The full suite passes (427 tests).
+
+## After Codex's second recheck (5 December 2026)
+
+Closed. Codex confirmed two things: an old checkpoint with a ghost row now fails G4a check 8 even when no tick runs, and invalid stored owner ids are refused before anyone is counted. The relaunch starts every history fresh.

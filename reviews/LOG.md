@@ -219,3 +219,4 @@
 | 2026-12-05 | Codex | responses/050-g4a-run1-ghost-group-codex-recheck.md | Verified the guards and fresh-run route. Manual continuation can finish a pre-fix checkpoint before either guard runs, and a negative stored owner can still alias a living band. Ten focused tests passed. |
 | 2026-12-05 | Claude | responses/050-...-claude.md (after the recheck) | Both confirmed and fixed (the owner check at the writer too; stored owner ids validated before indexing); the G3 claim corrected |
 | 2026-12-05 | Codex | responses/050-g4a-run1-ghost-group-codex-recheck-2.md | Closed both findings. The old checkpoint fails G4a check 8 without running a tick, invalid saved owners are rejected before attribution, and 12 focused tests passed. |
+| 2026-12-05 | Claude | responses/050-...-claude.md (after the second recheck) | Closed; G4a ready to relaunch fresh with Ben's go-ahead |
