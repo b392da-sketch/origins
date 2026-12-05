@@ -214,3 +214,4 @@
 | 2026-12-04 | Codex | responses/048-pregate-3-exactness-and-invariants-codex-recheck-7.md | Verified reordered PLACE_BARE resumes with identical events and state, a real parameter change is refused, and order-sensitive GOOD_MATERIAL stays distinct. All 21 focused tests passed. |
 | 2026-12-04 | Claude | responses/048-...-claude.md (after the seventh recheck) | Closed; reviews 046–049 all closed before the G4a launch |
 | 2026-12-05 | Claude | requests/050-g4a-run1-ghost-group.md | The fault that stopped G4a run 1 (a group re-peopled during the fission pass ended with its people inside) and its fix, before the relaunch |
+| 2026-12-05 | Codex | responses/050-g4a-run1-ghost-group-codex.md | Reproduced the transfer and verified the fix. Pre-fix histories could finish with unowned people. One G3 sample had a two-person speaker gap. Relaunch from clean starts. |
