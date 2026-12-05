@@ -70,6 +70,13 @@ def end_tick(w):
     idx = w.alive_idx()
     if len(idx) and not alive_band[p.band[idx]].all():
         w.invariant_failures.append(f"t={w.t}: people in ended bands")
+    if len(rows):
+        # and in group rows: every row holding people maps to a living band, whether or not the band's institutional
+        # rows can still be read (Codex review 050: a group ended with people inside passed every check before)
+        held = rows[(G.F[rows].sum(1) + G.M[rows].sum(1)) > 0]
+        gb = G.band[held].astype(np.int64)
+        if len(held) and ((gb < 0) | (gb >= len(alive_band)) | ~alive_band[np.clip(gb, 0, len(alive_band) - 1)]).any():
+            w.invariant_failures.append(f"t={w.t}: people in group rows of ended bands")
     if w.quarter == P.TICKS_PER_YEAR - 1:
         record_year(w)
 

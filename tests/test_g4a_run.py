@@ -58,3 +58,40 @@ class GhostGroup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review050(unittest.TestCase):
+    """Codex review 050: a group row holding people whose band has ended passed every check (finding 1), and
+    live_sizes credited it to the last living band."""
+
+    def _ghost(self):
+        w = world()
+        b = w.living_bands()[0]
+        groups.fold(w, b)
+        n = w.groups.total(b.group)
+        b.alive = False                        # ended with its people inside, as the old fission pass could
+        w.bands_changed()
+        return w, b, n
+
+    def test_people_in_an_ended_bands_group_row_are_an_invariant_failure(self):
+        from origins.sim import observe
+        w, b, n = self._ghost()
+        self.assertGreater(n, 0)
+        before = len(w.invariant_failures)
+        observe.begin_tick(w)
+        observe.end_tick(w)
+        self.assertTrue(any("group rows of ended bands" in f for f in w.invariant_failures[before:]))
+
+    def test_live_sizes_does_not_credit_them_to_another_band(self):
+        w, b, n = self._ghost()
+        with self.assertRaises(RuntimeError):
+            w.live_sizes()
+
+    def test_a_clean_world_passes(self):
+        from origins.sim import observe
+        w = world()
+        groups.fold(w, w.living_bands()[0])
+        before = len(w.invariant_failures)
+        observe.begin_tick(w)
+        observe.end_tick(w)
+        self.assertEqual(w.invariant_failures[before:], [])
