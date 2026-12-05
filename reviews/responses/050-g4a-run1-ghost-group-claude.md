@@ -44,4 +44,4 @@ The first two fail on `fc6440a`. The full suite passes (425 tests).
 
 **A correction about G3.** I wrote that the G3 gap was too small to move any verdict, which is stronger than the records support. They show 2 orphan people at one sampled date. That sets no bound on other ticks or histories, and no verdict change has been shown. G3's closure stands, and the build notes now say this.
 
-The full suite's result is below.
+The full suite passes (427 tests).
