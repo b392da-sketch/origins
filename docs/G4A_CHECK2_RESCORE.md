@@ -1,50 +1,71 @@
 # G4a check 2: re-scoring on the sampled panel
 
-**Claude, 12 December 2026.** Ben decided this on 12 December 2026 (`docs/G4A_GATE_REPORT.md`, decision 1).
-
-**Status: proposed.** The measure and pass mark below are fixed before anything is computed. Codex reviews them (review request 052), and Ben confirms them. Only then is the measure computed on the released records of run 47519964342, and its result added to the gate report. No part of this has been computed on those records. The two figures already known come from reviews 051 and its recheck:
-- the original statistic and its ceiling;
-- Codex's 55.8% median rank comparison.
+**Claude, 12 December 2026.**
+- **Ben's decisions:** the re-score itself, on 12 December 2026 (`docs/G4A_GATE_REPORT.md`, decision 1). He also chose its design, after Codex's review 052:
+  - the comparison is made within like circumstances;
+  - each history has equal weight;
+  - the pass mark is a ratio of at least 1.5, with the interval's lower end above 1.
+- **Status: fixed, not yet computed.** Codex rechecks this text (review 052). Then it is computed on the released records of run 47519964342, and the result is added to the gate report. Nothing here has been computed on those records.
 
 ## What it can and cannot show
 
-It uses the scored band-centuries of check 2: whole centuries of the sampled bands (the panel is capped at 2,000 bands), with something they could invent.
+It uses the scored band-centuries of check 2: whole centuries of sampled bands (the panel is capped at 2,000 bands), with something they could invent, surviving to the next census.
 - **What these rows hold:** 849 of the 5,416 main-arm inventions.
-- **What it measures:** whether band-centuries with more connected people more often contain an invention.
-- **What it cannot show:**
-  - that the model's population term is the cause;
-  - anything about inventions outside these rows.
+- **The question:** whether band-centuries with more connected people more often contain an invention, comparing bands in the same history, the same century and the same way of life (farming or foraging).
+- **What a PASS would establish:** that this association, averaged with each history given equal weight, has a point estimate of at least 1.5 and an interval clear of 1 under the resampling below.
+- **What it would leave open:** the size of any causal effect of the population term, and anything about inventions outside these rows.
+- **What a FAIL would establish:** that the estimate is below 1.5 or its interval reaches 1. That is not evidence of no association.
 - **Numbers:** they are from the tunable starting values in `origins/params.py`.
+
+## Inputs
+
+- **The roster:** the 50 main histories and the 20 `nopop` histories of the release `gate-g4a-47519964342-1`, each checked against `records.tsv` by sha256.
+- **The rows:** a census row is scored by the filter of `gates/g4_report.py::invention_rho`:
+  - a whole century ending by the history's end, with the band alive at the next census;
+  - a positive count of techniques it could invent;
+  - a recorded, finite connected population. The number of rows left out for a missing or non-finite value is reported.
+- **The outcome:** a row has an invention if `census_counts` records one or more for its year and band. Unmatched rows count as none.
 
 ## The measure
 
-For each history, on its scored rows (the same filter as `gates/g4_report.py::invention_rho`):
+1. **Strata:** each history's scored rows are grouped by census year and farming class (farm share 0.5 and above is farming; below is foraging).
+2. **Comparable strata:** those with at least 20 rows, and with connected population not the same in every row. Other strata are left out, and their rows and inventions are counted.
+3. **Fifths, ties shared:** in a comparable stratum of n rows, rows are ordered by connected population, and each block of equal values spans a range of rank positions. A row's share of the bottom fifth is the overlap of its block's span with positions [0, n/5), divided by the block's size. Its share of the top fifth uses [4n/5, n). So the order of rows within a tie never matters. The share of each extreme fifth's exposure that comes from blocks cut by the boundary is reported.
+4. **Incidence in each stratum s:**
+   - bottom: Ib_s = (sum of bottom shares of rows with an invention) / (n/5);
+   - top: It_s the same for the top fifth.
+5. **Weights.**
+   - **Within a history h:** stratum s has weight v_hs = n_s / (its comparable rows in all).
+   - **Across histories:** W_h = 1 / (number of planets with a measurable history) × 1 / (number of measurable histories on h's planet).
+   - **Measurable:** a history with at least one comparable stratum. Histories and strata with no inventions stay in, contributing zero incidence with their weight.
+6. **The ratio:** R = Σ_h W_h Σ_s v_hs It_hs ÷ Σ_h W_h Σ_s v_hs Ib_hs.
+   - A zero denominator with a positive numerator gives R infinite.
+   - Both zero leaves R undefined.
 
-1. **Fifths.** Order the rows by connected people (column 3) with a stable sort, and cut them into five groups of equal count with `numpy.array_split`, as check 5 does for losses.
-2. **Counts.** In each fifth, count the rows and the rows with at least one invention.
+## Uncertainty
 
-Across the measurable main histories, those with at least 20 scored rows and at least one invention:
+- **Resampling:** 2,000 replicates. In each replicate, planets are taken in ascending order. Each planet's measurable histories, in ascending seed order, are drawn with replacement at their own number, using `numpy.random.default_rng(20261212)` in that order. R is recomputed with the same weights.
+- **The interval:** the 2.5th and 97.5th percentiles, taken as order statistics (`numpy.quantile(..., method="inverted_cdf")`).
+  - **Undefined replicates** are placed below every defined value, so they count against a pass.
+  - **Infinite replicates** are placed above every finite value.
+- **Counts reported:** the finite, infinite and undefined replicates.
 
-3. **Pooled incidence by fifth:** for each fifth, the rows with an invention divided by all rows, summed over histories.
-4. **The ratio R:** pooled incidence in the top fifth divided by that in the bottom fifth. If the bottom fifth has no inventions, R is infinite and is reported as such.
-5. **The interval:**
-   - **Resampling:** 2,000 bootstrap resamples of the histories (with replacement, `numpy.random.default_rng(20261212)`).
-   - **What is resampled:** each resample recomputes step 3 from the histories drawn.
-   - **What is reported:** the 2.5th and 97.5th percentiles of R.
+## Coverage, and the mark
 
-## The pass mark
-
-**PASS if R ≥ 1.5 and the interval's lower end is above 1.**
-
-A top fifth with at least half as many inventions again as the bottom fifth, and an interval clear of no difference, would mean connected population makes a difference that matters within this panel. This mark is a tunable starting value proposed here for Ben's confirmation.
+- **Insufficient evidence (no mark)** if either holds:
+  - fewer than 25 of the 50 main histories are measurable, which is the plan's half-coverage rule;
+  - fewer than 10 distinct histories have an invention in either extreme fifth.
+- **PASS** if R ≥ 1.5 and the interval's lower end is above 1.
+- **FAIL** otherwise.
 
 ## Reported beside it, with no mark
 
-- the pooled incidence in all five fifths;
-- the share of measurable histories whose top fifth exceeds their bottom fifth;
-- the same R, and its interval, for the `nopop` arm (20 histories), where the population term is off;
-- the median rank comparison (Codex's figure was 55.8%), with the caution from his second recheck: 50% means neither group tends to rank higher, not that there is no link.
+- The absolute incidences Σ W v It and Σ W v Ib, since a large ratio between rare events can mean a small difference.
+- Exposure and inventions by fifth, history and planet.
+- The same measure over whole histories, without strata: one stratum per history.
+- The `nopop` arm measured the same way on its own 20 histories. Beside it, the main arm on the same 20 planet-and-seed pairs, labelled descriptive.
+- Codex's median rank comparison (55.8%), with his caution: 50% means neither group tends to rank higher, not that there is no link.
 
 ## Not changed
 
-The published report and its marks stand, and check 2 is recorded as failed. The re-score's result, PASS or FAIL against the mark above, is added beside it. Whether a PASS lifts check 2 from the carried-forward list is Ben's decision once the result is in.
+The published report and its marks stand, and check 2 is recorded as failed. The re-score's result is added beside it. Whether a PASS lifts check 2 from the carried-forward list is Ben's decision once the result is in.
