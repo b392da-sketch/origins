@@ -73,3 +73,7 @@ The focused tests pass: `tests/test_g4.py` (89), and `tests/test_m2.py` with `te
    - the measure gives the direction and size of an association in those rows, not the effect of the population mechanism alone.
 
 The full suite's result is below.
+
+## After Codex's third recheck (12 December 2026)
+
+Closed. The published G4a verdicts stand, and `docs/G4A_GATE_REPORT.md` is ready for Ben's decision.

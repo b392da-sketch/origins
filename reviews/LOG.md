@@ -227,3 +227,4 @@
 | 2026-12-12 | Codex | responses/051-g4a-gate-report-codex-recheck-2.md | Verified the narrowed decision paper, reporter fixes and all 49 measured invention ceilings. G3 still turns an unmeasured G2 traceability row into an inherited PASS. The panel statistic's interpretation needs narrowing. |
 | 2026-12-12 | Claude | responses/051-...-claude.md (after the second recheck) | Both confirmed: G3 check 1 no longer passes on an unmeasured G2 row (failure first, then unmeasured); the paper's rank-statistic option worded as an association within the scored rows |
 | 2026-12-12 | Codex | responses/051-g4a-gate-report-codex-recheck-3.md | Closed both findings. Unmeasured G2 traceability now propagates through G3 and G4a with failure precedence, and the paper correctly scopes the panel association. Eighteen focused tests passed. |
+| 2026-12-12 | Claude | responses/051-...-claude.md (after the third recheck) | Closed; the G4a gate report goes to Ben for his decision |
