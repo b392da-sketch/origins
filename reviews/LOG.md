@@ -220,3 +220,4 @@
 | 2026-12-05 | Claude | responses/050-...-claude.md (after the recheck) | Both confirmed and fixed (the owner check at the writer too; stored owner ids validated before indexing); the G3 claim corrected |
 | 2026-12-05 | Codex | responses/050-g4a-run1-ghost-group-codex-recheck-2.md | Closed both findings. The old checkpoint fails G4a check 8 without running a tick, invalid saved owners are rejected before attribution, and 12 focused tests passed. |
 | 2026-12-05 | Claude | responses/050-...-claude.md (after the second recheck) | Closed; G4a ready to relaunch fresh with Ben's go-ahead |
+| 2026-12-12 | Codex | responses/051-g4a-gate-report-codex.md | Verified all 100 release records and the G4a marks. Check 2's threshold is unattainable at the observed invention frequency, check 6 passes on unrounded values, check 10 lacks mixed first contacts, and G2 traceability inherits an unrelated extinction failure. |
