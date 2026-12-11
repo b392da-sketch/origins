@@ -65,3 +65,19 @@ Codex has reviewed this write-up (review 051 and its recheck), and the claims it
 - G3 check 7 treats its figure as an upper bound, so it can establish only a FAIL.
 
 None of these changes a mark in this run.
+
+## Decision (Ben, 12 December 2026)
+
+**G4a is closed with its failures noted**, as M3 was.
+1. **Check 2:** recorded as failed and carried forward. These records will also be re-scored on the sampled panel with a measure suited to rare events. Its measure and pass mark are fixed in `docs/G4A_CHECK2_RESCORE.md` and reviewed by Codex (review request 052) before anything is computed. The result will be added here. It measures an association within the scored rows only. A measure that counts every invention against its time at risk goes into the next gate's records.
+2. **Survival:** M0's bar is kept, so every history must survive. Check 1 stays failed on survival: planet 4 seed 6 died out in year 263.
+3. **Check 10:** unmeasured, and carried forward under the approved 25-year source rule.
+4. **Carried forward:** G3 checks 7 (war deaths) and 9 (inequality) still fail inside check 1. The war-death tally by age goes into the next gate's records.
+
+**Carried forward from G4a:**
+- check 1: survival, war deaths and inequality;
+- check 2: whether a PASS on the re-score lifts it is Ben's decision once the result is in;
+- check 10's first-contact comparison;
+- M1's items: epidemic deaths are a median 21.1% after the first village, against about 9% in G1, and island peoples still don't diverge faster.
+
+Next comes the plan Ben approved on 27 November 2026: a scale design note, sensitivity runs with calibration targets, then M4b.

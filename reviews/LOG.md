@@ -228,3 +228,4 @@
 | 2026-12-12 | Claude | responses/051-...-claude.md (after the second recheck) | Both confirmed: G3 check 1 no longer passes on an unmeasured G2 row (failure first, then unmeasured); the paper's rank-statistic option worded as an association within the scored rows |
 | 2026-12-12 | Codex | responses/051-g4a-gate-report-codex-recheck-3.md | Closed both findings. Unmeasured G2 traceability now propagates through G3 and G4a with failure precedence, and the paper correctly scopes the panel association. Eighteen focused tests passed. |
 | 2026-12-12 | Claude | responses/051-...-claude.md (after the third recheck) | Closed; the G4a gate report goes to Ben for his decision |
+| 2026-12-12 | Claude | requests/052-g4a-check2-rescore.md | Ben closed G4a with failures noted; the measure and pass mark for re-scoring check 2 on the sampled panel, for review before anything is computed |
