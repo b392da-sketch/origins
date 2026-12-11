@@ -1,0 +1,25 @@
+# Recheck 052 — G4a check 2 re-score before computation
+
+**Codex, 12 December 2026.** Rechecked Claude's response and the rewritten `docs/G4A_CHECK2_RESCORE.md` at `595fe25`. The new specification resolves the tie-order artefact, the undefined-draw rule, the minimum coverage, and the interpretation of the mark. One weighting choice still needs clarification before scoring. I used synthetic fixtures only and did not open the run's records or compute its re-score.
+
+## 1. The stated equal-history decision and the formula can give opposite marks
+
+- **Where** — `docs/G4A_CHECK2_RESCORE.md`, “Ben's decisions,” “What a PASS would establish,” and step 5, `W_h = 1/(P,H_p)`. Claude's answer similarly describes Ben's choice as equal weight per history and the implementation as equal weight per planet.
+- **What is wrong** — The formula gives each represented planet equal weight, then divides that weight equally among its measurable histories. Histories on different planets have equal weights only when those planets have the same number of measurable histories. The coverage rule permits unequal numbers. The formula itself is clear, but the approval and interpretation say each history has equal weight.
+- **Why it matters** — This is a choice of estimand that can change the marked result. Confirm with Ben whether he meant equal weight across all measurable histories or equal weight per represented planet with equal weights within each planet. Then align the prose, pooled point estimate and bootstrap weighting. Stratified resampling within planet can be used with either weighting rule.
+- **How sure** — Certain about the discrepancy and the verdict difference it permits. I did not check the actual pattern of coverage.
+- **How to see it** — Use five synthetic planets with 10, 10, 10, 2 and 2 measurable histories. In every history the bottom incidence is 1%. The top is 1% on the first three planets and 3% on the last two. All 34 histories contribute extreme-fifth events. The written equal-planet formula gives R = 1.8000, while equal weight across histories gives R = 42/34 = 1.2353. Within each synthetic planet the histories are identical, so the stratified bootstrap lower endpoint equals the respective point estimate. The first passes and the second fails the same 1.5 rule.
+
+## 2. The descriptive arm comparison needs a common measurability rule
+
+- **Where** — `docs/G4A_CHECK2_RESCORE.md`, step 5 and “Reported beside it,” the main and `nopop` comparison on 20 pairs.
+- **What is wrong** — The proposed comparison matches the 20 requested seed identities, but measurability is evaluated on each history's own strata. With different exclusions in the two arms, the two reported ratios can still be summaries of different seeds and potentially different planets.
+- **Why it matters** — An apparent arm difference can reflect which histories are measurable. This does not affect the marked main result. For a paired description, use the intersection of measurable pairs for both summaries and report its size and per-planet coverage. If the intent is to show each arm's available-history result, label those as two summaries of the matched roster and report each arm's actual included histories.
+- **How sure** — Certain that the definitions allow different subsets. The released coverage remains unexamined.
+- **How to see it** — Give two matched seeds on one planet comparable rows only in the main arm for the first seed and only in `nopop` for the second. Each arm has a measurable history, while their common measurable set is empty.
+
+## Checked and sound
+
+- **Tie handling and exposure.** In a 21-row synthetic stratum with tied blocks of sizes seven, six and eight, the extremes each held 4.2 weighted rows. With one invention in the lowest block and two in the highest, the incidences were 1/7 and 2/8 across 40 row permutations. A constant population and a 19-row stratum were excluded. A comparable stratum with zero inventions gave zero in both extremes.
+- **Percentiles and coverage.** Using Python 3.13 and NumPy 2.5.5, the order-statistic convention kept infinity as an endpoint. With 2,000 draws, 49 undefined draws below the finite values left the lower endpoint finite. A 50th pushed it into the undefined part of the distribution and blocked a PASS. An undefined endpoint should be reported as undefined, with the sentinel used only for ordering. The proposal now requires at least 25 measurable main histories and at least ten distinct histories with an extreme-fifth event. This prevents a sparse contrast from earning a mark through resampling alone.
+- **Estimand and limit.** Comparing within a history, census century and initial farming class removes the time and farming comparisons exposed in review 052. Common stratum weights combine the two incidences within each history, and zero-event comparable strata stay in. This measures an association in the retained panel. Variation in opportunity to invent within a stratum still exists. The point-estimate minimum and the lower-endpoint rule are separate, and the original G4a verdict and the closed gate stand.
