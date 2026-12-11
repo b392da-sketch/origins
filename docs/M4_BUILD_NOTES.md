@@ -1604,3 +1604,8 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **After Codex's recheck of 050:**
   - the owner check also runs when a record is written, so a continued checkpoint with no tick left is checked;
   - `live_sizes` validates stored owner ids before indexing.
+
+**G4a run 2 (12 December 2026).**
+- **The run:** all 100 histories completed, with zero invariant and accounting failures.
+- **The result:** set out in `docs/G4A_GATE_REPORT.md` for Ben's decision.
+- **Negative result:** check 2's rank correlation over band-centuries could not reach its mark. Inventions fall in 0.02% of rows, so even a perfect ordering scores at most +0.032. The measure was unsuited to rare events, and the plan's review did not catch it.

@@ -390,8 +390,9 @@ def report(out: Path) -> str:
     ok2 = (m2 > 0.3) if len(meas2) >= MIN_COVERAGE * n else None
     checks.append(("2. Innovation tracks connected population", ok2,
                    f"median Spearman, over whole band-centuries, of inventions with the connected people invention "
-                   f"uses: {m2:.2f} in {len(meas2)} of {n} measurable histories (foragers {_med([x[1] for x in rho2]):.2f}, "
-                   f"farmers {_med([x[2] for x in rho2]):.2f}) (pass: median above 0.3)"))
+                   f"uses: {m2:+.4f} in {len(meas2)} of {n} measurable histories (foragers {_med([x[1] for x in rho2]):+.4f}, "
+                   f"farmers {_med([x[2] for x in rho2]):+.4f}) (pass: median above 0.3). Most band-centuries have no "
+                   f"invention, so this rank correlation cannot come near 0.3 (Codex review 051, finding 2)"))
     checks.append(("3. Risk matters too, or doesn't (no mark)", None,
                    f"median Spearman of inventions with the mean need of what the band could invent: "
                    f"{_med([x[0] for x in rho3]):.2f} (foragers {_med([x[1] for x in rho3]):.2f}, farmers "
@@ -450,10 +451,11 @@ def report(out: Path) -> str:
     if knock and ok2 is not None and len(meask) >= MIN_COVERAGE * len(knock):
         ok6 = bool(m2 > 0 and mk < KNOCK_SHARE * m2)
     checks.append(("6. Knock-out: no population effect", ok6,
-                   (f"check 2's median with the population term off: {mk:.2f} (measurable in {len(meask)} of "
+                   (f"check 2's median with the population term off: {mk:+.6f} (measurable in {len(meask)} of "
                     f"{len(knock)} histories), against "
-                    f"{m2:.2f} with it (pass: below half, and the main arm's median positive); paired change on the "
-                    f"same planet and seed: median {_med(diffs):+.2f} over {len(diffs)} pairs") if knock
+                    f"{m2:+.6f} with it (pass: below half, and the main arm's median positive); paired change on the "
+                    f"same planet and seed: median {_med(diffs):+.6f} over {len(diffs)} pairs, falling in "
+                    f"{sum(d < 0 for d in diffs)}") if knock
                    else "no knock-out histories"))
 
     # 7 trade follows supply and distance (finding 7)

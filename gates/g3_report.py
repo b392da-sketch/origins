@@ -282,7 +282,8 @@ def report(out: Path, records=None) -> str:
     losers = [r_ for x in allr for r_ in x.get("war_log", []) if r_[7] > 0]
     ok7 = bool(shares) and 0.02 <= min(shares) and max(shares) <= 0.30 and 0.05 <= float(np.median(shares)) <= 0.25
     checks.append(("7. Conflict has costs", ok7 if shares else None,
-                   f"deaths in war after the first farming village, as a share of deaths at 15 and over: "
+                   f"deaths in war after the first farming village (at any age; war can kill girls from 10), as a "
+                   f"share of deaths at 15 and over, so an upper bound on the adult share (Codex review 051): "
                    f"{_range_txt([round(s, 3) for s in shares])} (median {np.median(shares) if shares else 0:.3f}); "
                    f"{len(losers):,} sampled wars the attacker won, each taking stores, captives or settlements "
                    f"(pass: 2–30%, median 5–25%; plausibility guide 12–16% of adult deaths among foragers, Bowles 2009)"))

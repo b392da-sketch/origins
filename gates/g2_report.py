@@ -161,7 +161,9 @@ def report(out: Path, records=None) -> str:
                    + " (pass: clearly positive with time, positive with surplus)"))
 
     # 10 traceable transitions
-    checks.append(("10. Traceable transition", ok1 and chk == res,
+    # traceability alone: survival and accounting are check 1's (Codex review 051, finding 1: a history that died out
+    # in year 263 failed this check although every sampled reference resolved)
+    checks.append(("10. Traceable transition", chk == res,
                    f"every sampled first-tending, first-cultivation, first-domestication and first-village event has a "
                    f"complete cause chain ({res:,} of {chk:,} references resolved, including deaths)"))
 
