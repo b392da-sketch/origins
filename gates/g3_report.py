@@ -280,8 +280,10 @@ def report(out: Path, records=None) -> str:
         if adult > 0:
             shares.append(war / adult)
     losers = [r_ for x in allr for r_ in x.get("war_log", []) if r_[7] > 0]
-    ok7 = bool(shares) and 0.02 <= min(shares) and max(shares) <= 0.30 and 0.05 <= float(np.median(shares)) <= 0.25
-    checks.append(("7. Conflict has costs", ok7 if shares else None,
+    # the shares are upper bounds on the adult share (war deaths at any age over deaths at 15+): one below the lower
+    # limits establishes a FAIL; one within the band establishes nothing (Codex's recheck of review 051, finding 5)
+    ok7 = (False if min(shares) < 0.02 or float(np.median(shares)) < 0.05 else None) if shares else None
+    checks.append(("7. Conflict has costs", ok7,
                    f"deaths in war after the first farming village (at any age; war can kill girls from 10), as a "
                    f"share of deaths at 15 and over, so an upper bound on the adult share (Codex review 051): "
                    f"{_range_txt([round(s, 3) for s in shares])} (median {np.median(shares) if shares else 0:.3f}); "

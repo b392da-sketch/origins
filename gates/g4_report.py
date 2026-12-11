@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gates.g1_report import _spearman
+from gates.g1_report import _ranks, _spearman
 from origins import params as _P
 
 MOST = 2 / 3                    # "most histories" (Ben, 21 November 2026)
@@ -184,6 +184,22 @@ def invention_rho(r, col):
         return float("nan"), float("nan"), float("nan"), len(xs)
     sp = lambda m: _spearman(xs[m], ys[m]) if m.sum() >= 20 and ys[m].sum() > 0 else float("nan")   # noqa: E731
     return _spearman(xs, ys), sp(~farm), sp(farm), len(xs)
+
+
+def invention_ceiling(r, col=3):
+    """The highest Spearman check 2 could give on this record: the same two rank distributions (connected people,
+    inventions per scored band-century) put in the same order. Few inventions mean many tied zeros, which caps it."""
+    inv = _by_century(r)[0]
+    xs, ys = [], []
+    for row in _rows(r):
+        if row[6] <= 0 or row[col] is None:
+            continue
+        xs.append(row[col])
+        ys.append(inv.get((row[1], row[0]), 0))
+    if len(xs) < 20 or sum(ys) == 0:
+        return float("nan")
+    rx, ry = np.sort(_ranks(np.array(xs, float))), np.sort(_ranks(np.array(ys, float)))
+    return float(np.corrcoef(rx, ry)[0, 1])
 
 
 def loss_by_reach(r):
@@ -386,13 +402,16 @@ def report(out: Path) -> str:
     rho2 = [invention_rho(r, 3) for r in runs]
     rho3 = [invention_rho(r, 5) for r in runs]
     meas2 = [x[0] for x in rho2 if not np.isnan(x[0])]
+    ceil2 = [c for c in (invention_ceiling(x) for x in runs) if not np.isnan(c)]
     m2 = _med(meas2)
     ok2 = (m2 > 0.3) if len(meas2) >= MIN_COVERAGE * n else None
     checks.append(("2. Innovation tracks connected population", ok2,
                    f"median Spearman, over whole band-centuries, of inventions with the connected people invention "
                    f"uses: {m2:+.4f} in {len(meas2)} of {n} measurable histories (foragers {_med([x[1] for x in rho2]):+.4f}, "
-                   f"farmers {_med([x[2] for x in rho2]):+.4f}) (pass: median above 0.3). Most band-centuries have no "
-                   f"invention, so this rank correlation cannot come near 0.3 (Codex review 051, finding 2)"))
+                   f"farmers {_med([x[2] for x in rho2]):+.4f}) (pass: median above 0.3)"
+                   + (f"; the highest this run's rank distributions allow, per history, is a median of {_med(ceil2):+.4f} "
+                      f"(largest {max(ceil2):+.4f}), so the mark could not be reached here (Codex review 051, finding 2)"
+                      if ceil2 and max(ceil2) < 0.3 else "")))
     checks.append(("3. Risk matters too, or doesn't (no mark)", None,
                    f"median Spearman of inventions with the mean need of what the band could invent: "
                    f"{_med([x[0] for x in rho3]):.2f} (foragers {_med([x[1] for x in rho3]):.2f}, farmers "

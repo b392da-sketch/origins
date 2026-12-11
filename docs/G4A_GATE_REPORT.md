@@ -11,7 +11,7 @@
 
 ## The run
 
-- **Completion:** all 100 histories completed. The longest, planet 4 seed 9, needed all 24 stages and stopped at about year 13,900.
+- **Completion:** all 100 histories completed. The one that took longest to compute, planet 4 seed 9, needed all 24 stages (110.8 hours) and ran 13,829 years.
 - **Clean bookkeeping:** zero invariant failures and zero accounting failures for goods, food and people. Every sampled cause chain resolved.
 - **An earlier attempt:** run 1 was stopped by a fault: a group re-peopled during the fission pass was ended with its people inside. It was fixed (review 050), and this run started every history fresh.
 
@@ -30,7 +30,7 @@ These are the marks as the corrected report code gives them. The only change fro
 | 7. Trade follows supply and distance | PASS | 49 of 49. |
 | 8. Goods are conserved | PASS | 0 failures in 100. |
 | 9. The land answers back | PASS | 33 of 43 measurable, as exposure. |
-| 10. Diseases from animals | Unmeasured | Persistence where herds and dense populations meet (81%), and wild or small starts fading (99.85%), both hold. The comparison with people who never met a disease had no such people: all 384 arrivals reached recently exposed groups. |
+| 10. Diseases from animals | Unmeasured | Persistence where herds and dense populations meet (81%), and wild or small starts fading (99.85%), both hold. The first-contact comparison counts only arrivals from a source that had circulated 25 years or more. All 384 such arrivals reached recently exposed groups, so it could not be made. Arrivals among people who had never met a disease did occur, from younger sources. |
 | 11. Traceable | PASS | 224,161 of 224,161 sampled. 110,885 of them pass only through a split whose reason is not recorded, reported as you decided on 4 December. |
 | 12, 13 (no marks) | — | Variation across histories and speed, as reported. |
 
@@ -40,21 +40,28 @@ These are the marks as the corrected report code gives them. The only change fro
 
 - **Epidemic deaths:** a median 21.1% of deaths after the first village, against about 9% in G1. This is M1's carried-forward item.
 - **First village to first state:** a median of 1,891 years, against 2.7–3.1 millennia in Borcan, Olsson & Putterman (2021).
-- **Writing:** it appeared in 7 histories and was practised at a seat in only 6 polity-samples. Few polities last long enough.
+- **Writing:** it appeared in 7 histories. Only 6 polities of tier 2 or above had a seat that practised writing in any sampled year. This says nothing about how long a polity must last for writing to take hold.
 
 ## Decisions for Ben
 
 1. **Check 2.**
-   - **(a)** Record it as failed and carry it forward. The failure would be noted as one of measurement: the mark could not be reached with these data. A measure fit for rare events would be designed and approved before M4b.
-   - **(b)** Approve a rare-event measure now and score these same records with it. Its pass mark would be fixed and reviewed by Codex before anyone computes it. One example: the invention rate per band-century of exposure by fifth of connected people, counting every invention, as check 5 does for losses.
+   - **(a)** Record it as failed and carry it forward. The failure would be noted as one of measurement: the mark could not be reached with these data. A measure fit for rare events, with each invention matched to its time at risk, would be designed and approved before M4b. That needs new records.
+   - **(b)** Approve a rare-event measure for the sampled panel now and score these records with it. Its pass mark would be fixed and reviewed by Codex before anyone computes it. One example: the share of scored band-centuries with an invention, by fifth of connected people, as check 5 does for losses. Another: how often a band-century with an invention ranks above one without on connected people (Codex measured 55.8% in the median history, where 50% means no link).
    
-   **I recommend (b).** The model's population term exists and the knock-out moves the right way. What isn't known is whether the effect is large enough to matter, and these records can answer that. The measure must be agreed before it is computed, so the result is not chosen to fit.
+   **The limit of (b), from Codex's recheck:** it can use only the 849 of 5,416 inventions that fall in the sampled band-centuries. The records don't hold the connected population at each invention, or the time at risk for bands outside the sample. So (b) answers a narrower question, about the panel and not about all inventions.
+   
+   **I still recommend (b).** It shows whether the effect within the panel is large enough to matter. The fuller measure in (a) would go into the next gate's records either way.
 2. **Check 1's survival failure.** One of 50 founding peoples died out in its first 263 years. Real small founding groups sometimes die out, and M0's bar requires all to survive. Your choice:
    - keep the bar and record the failure;
    - change it for gates with many histories, for example to "at least 95% survive".
-3. **Check 10.** No group in any history had never met the disease when it arrived, so the comparison the plan asks for doesn't arise in this world. Your choice:
+3. **Check 10.** Under the approved definition, no arrival from a source of 25 years or more reached people who had never met the disease. Such arrivals did happen from younger sources: on planet 3 seed 3, for example, 154 people who had never met the disease were reached in year 2,494, from a source one year old. Your choice:
    - record it as unmeasured and carry it forward;
-   - ask for a design that makes the comparison measurable.
+   - ask for a definition the world can meet, for example a shorter source window. That would be a change to the plan.
 4. **Carried forward from before:** G3 checks 7 (war deaths, with its age-range fix proposed for the next gate) and 9 (inequality).
 
-Codex reviews the corrected report code and this write-up before your decision on the gate.
+Codex has reviewed this write-up (review 051 and its recheck), and the claims it narrowed are corrected above. The report code now also handles three edge cases Codex found:
+- G2 check 10 gives no mark on an empty sample;
+- check 2 computes its ceiling from each run;
+- G3 check 7 treats its figure as an upper bound, so it can establish only a FAIL.
+
+None of these changes a mark in this run.

@@ -132,3 +132,34 @@ class Recheck050(unittest.TestCase):
         w.groups.band[b.group] = -1
         with self.assertRaises(RuntimeError):
             w.live_sizes()
+
+
+class Recheck051(unittest.TestCase):
+    """Codex's recheck of review 051: three reporter edge cases."""
+
+    def test_3_an_empty_traceability_sample_is_not_a_pass(self):
+        import inspect
+        from gates import g2_report
+        src = inspect.getsource(g2_report)
+        self.assertIn("(chk == res) if chk > 0 else None", src)
+
+    def test_4_the_ceiling_is_computed_from_the_run(self):
+        import numpy as np
+        from gates import g4_report as R
+        # Codex's case: 95 rows at 100 people with no invention, 5 at 1,000 with one: a perfect ordering
+        rows = [[1000, b, 0, 100, 0, 0, 1, 0, 0.0] for b in range(95)] + \
+               [[1000, 95 + b, 0, 1000, 0, 0, 1, 0, 0.0] for b in range(5)]
+        inv = {(95 + b, 1000): 1 for b in range(5)}
+        real_rows, real_by = R._rows, R._by_century
+        R._rows, R._by_century = (lambda r: rows), (lambda r: (inv, {}))
+        try:
+            self.assertAlmostEqual(R.invention_ceiling({}), 1.0, places=6)
+            self.assertAlmostEqual(R.invention_rho({}, 3)[0], 1.0, places=6)
+        finally:
+            R._rows, R._by_century = real_rows, real_by
+
+    def test_5_an_upper_bound_in_the_band_does_not_pass(self):
+        import inspect
+        from gates import g3_report
+        src = inspect.getsource(g3_report)
+        self.assertIn("ok7 = (False if min(shares) < 0.02 or float(np.median(shares)) < 0.05 else None)", src)

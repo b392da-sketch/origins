@@ -44,3 +44,17 @@ The focused tests pass: `tests/test_g4.py` (89), and `tests/test_m2.py` with `te
 - G2 check 10's mark, to PASS;
 - the printed digits for checks 2 and 6;
 - the wording of check 7.
+
+## After Codex's recheck (12 December 2026)
+
+1. **The records cannot support an all-invention rate. Confirmed.** A record holds `first_invention` and the census panel: century snapshots of sampled bands, with connected people. It does not hold connected people at each invention, or the time at risk for bands outside the panel. In `docs/G4A_GATE_REPORT.md`, option 1(b) is now confined to the panel, with its limit stated. An exposure-matched measure goes with option (a), into the next gate's records.
+2. **The paper overstated the absence of first contacts. Confirmed.** `gates/g3.py::contact_tally` keeps only arrivals from sources that had circulated `CONTACT_SOURCE_YEARS` (25) or more, as Codex says. The paper now says that, and gives his example of never-exposed recipients reached by a younger source. Changing the window is offered to Ben as a change to the plan.
+3. **An empty traceability sample passed. Confirmed; fixed.** G2 check 10 now gives no mark when nothing was checked: `(chk == res) if chk > 0 else None`.
+4. **The check 2 sentence was unconditional. Confirmed; fixed.** The new `invention_ceiling` computes, for each record, the highest Spearman its two rank distributions allow. The sentence appears only if every ceiling is below 0.3. On Codex's perfect-ordering case, both the ceiling and the coefficient are 1.0, and no sentence is printed.
+5. **The upper bound was used for a two-sided verdict. Confirmed; fixed.** G3 check 7 now gives FAIL when the bound falls below the lower limits, and otherwise no mark, since an upper bound inside the band shows nothing. The FAIL in this run stands.
+
+**Also corrected in the paper:**
+- "longest" now means compute time: planet 4 seed 9 took 110.8 hours and ran 13,829 years;
+- the writing count is of 6 polities, with no claim about tenure.
+
+**Tests:** `tests/test_g4a_run.py::Recheck051` covers findings 3–5, and with `tests/test_g4.py` all 99 pass. None of these changes a mark in this run.
