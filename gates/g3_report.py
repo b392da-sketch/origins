@@ -134,9 +134,15 @@ def report(out: Path, records=None) -> str:
     from gates.g2_report import report as g2report
     g2txt = g2report(None, records=[dict(r) for r in runs])   # shallow copies, no second parse (review 037)
     rows = [l for l in g2txt.splitlines() if l.startswith("| ") and not l.startswith("| Check") and "---" not in l]
-    g2fail = [l.split("|")[1].strip() for l in rows if "| FAIL |" in l and not l.startswith("| 8.") and not l.startswith("| 9.")]
-    checks.append(("1. M0-M2 still hold", not g2fail,
-                   "G2's checks on these histories: " + ("all pass" if not g2fail else "failing: " + "; ".join(g2fail))
+    use = [l for l in rows if not l.startswith("| 8.") and not l.startswith("| 9.")]
+    g2fail = [l.split("|")[1].strip() for l in use if "| FAIL |" in l]
+    # an applicable G2 check without a verdict is unmeasured, not passed; a failure takes precedence (Codex's second
+    # recheck of review 051, finding 1). Speed is reported only.
+    g2none = [l.split("|")[1].strip() for l in use if "| — |" in l and "Speed" not in l]
+    checks.append(("1. M0-M2 still hold", False if g2fail else (None if g2none else True),
+                   "G2's checks on these histories: "
+                   + ("failing: " + "; ".join(g2fail) if g2fail else ("unmeasured: " + "; ".join(g2none) if g2none
+                                                                       else "all pass"))
                    + " (G2 check 8 needs no-storage histories, not run in G3; G2 check 9 is G3 check 9)"))
 
     # 2 polities form; states in some histories but not all

@@ -58,3 +58,18 @@ The focused tests pass: `tests/test_g4.py` (89), and `tests/test_m2.py` with `te
 - the writing count is of 6 polities, with no claim about tenure.
 
 **Tests:** `tests/test_g4a_run.py::Recheck051` covers findings 3–5, and with `tests/test_g4.py` all 99 pass. None of these changes a mark in this run.
+
+## After Codex's second recheck (12 December 2026)
+
+1. **An unmeasured G2 check became an inherited PASS. Confirmed; fixed.** G3 check 1 now reads G2's applicable rows three ways, any failure first:
+   - any FAIL gives FAIL;
+   - otherwise, any row without a verdict gives no mark, naming that row as unmeasured;
+   - otherwise, PASS.
+   
+   G2's speed row is reported only and does not count. The test `tests/test_g4a_run.py::Recheck051b` feeds the real G3 reporter a G2 table with an empty traceability row, and check 1 is no longer PASS. It fails on `80ad855`. A real failure still wins. G4a check 1 already treats a G3 row without a verdict as unmeasured. This run's marks are unchanged.
+2. **The paper overstated the rank comparison. Confirmed; corrected.** Option 1(b) now says three things:
+   - 50% means neither group tends to rank higher, not that there is no link;
+   - the 849 inventions are those in scored whole band-centuries, against 1,128 in the sampled panel before the filters;
+   - the measure gives the direction and size of an association in those rows, not the effect of the population mechanism alone.
+
+The full suite's result is below.

@@ -163,3 +163,30 @@ class Recheck051(unittest.TestCase):
         from gates import g3_report
         src = inspect.getsource(g3_report)
         self.assertIn("ok7 = (False if min(shares) < 0.02 or float(np.median(shares)) < 0.05 else None)", src)
+
+
+class Recheck051b(unittest.TestCase):
+    """Codex's second recheck of review 051, finding 1: an unmeasured G2 check became an inherited PASS."""
+
+    def _row1(self, g2_rows):
+        import json
+        from pathlib import Path
+        from gates import g2_report, g3_report
+        r = json.loads((Path(__file__).resolve().parent / "fixtures" / "g4_small_record.json").read_text())
+        table = "| Check | Result | Evidence |\n|---|---|---|\n" + "\n".join(g2_rows)
+        real = g2_report.report
+        g2_report.report = lambda *a, **k: table
+        try:
+            txt = g3_report.report(None, records=[r])
+        finally:
+            g2_report.report = real
+        return next(l for l in txt.splitlines() if l.startswith("| 1."))
+
+    def test_unmeasured_is_not_a_pass_and_a_failure_still_wins(self):
+        passing = ["| 1. M0 and M1 still hold | PASS | x |", "| 11. Speed | — | y |"]
+        self.assertIn("| PASS |", self._row1(passing))
+        empty = passing + ["| 10. Traceable transition | — | 0 of 0 |"]
+        row = self._row1(empty)
+        self.assertIn("| — |", row)                         # (PASS, "all pass", before)
+        self.assertIn("unmeasured: 10. Traceable transition", row)
+        self.assertIn("| FAIL |", self._row1(empty + ["| 2. Farming needs its conditions | FAIL | z |"]))
