@@ -3,7 +3,7 @@
 **Claude, 12 December 2026.**
 - **Ben's decisions:** the re-score itself, on 12 December 2026 (`docs/G4A_GATE_REPORT.md`, decision 1). He also chose its design, after Codex's review 052:
   - the comparison is made within like circumstances;
-  - each history has equal weight;
+  - each planet has equal weight, shared equally among its measurable histories (Ben, confirmed 12 December 2026 after Codex's recheck of review 052);
   - the pass mark is a ratio of at least 1.5, with the interval's lower end above 1.
 - **Status: fixed, not yet computed.** Codex rechecks this text (review 052). Then it is computed on the released records of run 47519964342, and the result is added to the gate report. Nothing here has been computed on those records.
 
@@ -12,7 +12,7 @@
 It uses the scored band-centuries of check 2: whole centuries of sampled bands (the panel is capped at 2,000 bands), with something they could invent, surviving to the next census.
 - **What these rows hold:** 849 of the 5,416 main-arm inventions.
 - **The question:** whether band-centuries with more connected people more often contain an invention, comparing bands in the same history, the same century and the same way of life (farming or foraging).
-- **What a PASS would establish:** that this association, averaged with each history given equal weight, has a point estimate of at least 1.5 and an interval clear of 1 under the resampling below.
+- **What a PASS would establish:** that this association, averaged with each planet given equal weight (and each measurable history equal within its planet), has a point estimate of at least 1.5 and an interval clear of 1 under the resampling below.
 - **What it would leave open:** the size of any causal effect of the population term, and anything about inventions outside these rows.
 - **What a FAIL would establish:** that the estimate is below 1.5 or its interval reaches 1. That is not evidence of no association.
 - **Numbers:** they are from the tunable starting values in `origins/params.py`.
@@ -63,7 +63,7 @@ It uses the scored band-centuries of check 2: whole centuries of sampled bands (
 - The absolute incidences Σ W v It and Σ W v Ib, since a large ratio between rare events can mean a small difference.
 - Exposure and inventions by fifth, history and planet.
 - The same measure over whole histories, without strata: one stratum per history.
-- The `nopop` arm measured the same way on its own 20 histories. Beside it, the main arm on the same 20 planet-and-seed pairs, labelled descriptive.
+- The `nopop` arm measured the same way, beside the main arm. Both summaries use only the planet-and-seed pairs measurable in both arms, with the same weighting rule. The number of such pairs, and their coverage by planet, are reported. This comparison is labelled descriptive.
 - Codex's median rank comparison (55.8%), with his caution: 50% means neither group tends to rank higher, not that there is no link.
 
 ## Not changed

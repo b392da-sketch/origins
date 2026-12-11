@@ -29,3 +29,10 @@
 - the outcome is binary;
 - rows with a missing or non-finite connected population are left out and counted;
 - the roster is checked against `records.tsv`.
+
+## After Codex's recheck (12 December 2026)
+
+1. **The weighting was stated two ways. Confirmed.** I asked Ben, and he chose equal weight per planet, shared equally among its measurable histories. That is the formula as written: W_h = 1 / (planets with a measurable history) × 1 / (measurable histories on h's planet). The prose now says so. The bootstrap resamples histories within each planet and keeps this weighting.
+2. **The `nopop` comparison could summarise different histories. Confirmed; fixed.** Both summaries now use only the planet-and-seed pairs measurable in both arms, with the same weighting rule. The number of pairs and their coverage by planet are reported. It stays descriptive and does not enter the mark.
+
+Nothing has been computed on the run's records.
