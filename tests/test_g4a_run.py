@@ -190,3 +190,64 @@ class Recheck051b(unittest.TestCase):
         self.assertIn("| — |", row)                         # (PASS, "all pass", before)
         self.assertIn("unmeasured: 10. Traceable transition", row)
         self.assertIn("| FAIL |", self._row1(empty + ["| 2. Farming needs its conditions | FAIL | z |"]))
+
+
+class Review053(unittest.TestCase):
+    """Codex review 053, finding 1: the re-score scripts must refuse partial or stale inputs."""
+
+    ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
+
+    def _run(self, *args):
+        import subprocess
+        import sys
+        return subprocess.run([sys.executable, "-I", *map(str, args)], capture_output=True, text=True)
+
+    def test_the_scorer_refuses_an_incomplete_roster(self):
+        import json
+        import tempfile
+        import numpy as np
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp())
+        rows = np.array([[100, b, float(b), 0, 1.0 if b > 15 else 0.0] for b in range(25)])
+        for s in range(1, 6):                          # 5 main histories, not the 50 the request names
+            np.savez(d / f"run_w1_s{s}.npz", rows=rows, planet=1, seed=s, arm="", missing=0, nonfinite=0,
+                     source=f"run_w1_s{s}.json.gz", source_sha256="0" * 64)
+        req = d / "req.json"
+        req.write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("roster is incomplete", p.stderr)
+        self.assertNotIn("PASS", p.stdout)
+
+    def test_the_scorer_refuses_an_extraction_without_its_source(self):
+        import json
+        import tempfile
+        import numpy as np
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp())
+        np.savez(d / "run_w1_s1.npz", rows=np.zeros((0, 5)), planet=1, seed=1, arm="", missing=0, nonfinite=0)
+        req = d / "req.json"
+        req.write_text(json.dumps({"planets": "1", "seeds": "1", "arms": {"nopop": "1"}}))
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("manifest-checked", p.stderr)
+
+    def test_the_extractor_checks_the_manifest_and_refuses_a_used_folder(self):
+        import gzip
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        src, out = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        b = gzip.compress(json.dumps({"census": [], "census_counts": [], "end_year": 100}).encode())
+        (src / "run_w1_s1.json.gz").write_bytes(b)
+        man = src / "records.tsv"
+        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{'0' * 64}\n")          # a wrong digest
+        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("does not match the manifest", p.stderr)
+        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
+        (out / "stale.npz").write_bytes(b"x")                                 # a folder already used
+        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("not empty", p.stderr)

@@ -1,17 +1,18 @@
 main histories in roster: 50; measurable: 49 (by planet: {1: 10, 2: 10, 3: 10, 4: 9, 5: 10})
 histories with an invention in an extreme fifth: 48
 rows left out: missing connected people 0, non-finite 0
-comparable strata 8043, rows 4214056, inventions 849; left out: rows 7022, inventions 0
-extreme-fifth exposure from blocks cut at a boundary: median 0.0068, largest 0.0131
+comparable strata 8043, rows 4214056, inventions 849; left out: rows 7023, inventions 0
+exposure from tied blocks cut at a fifth's boundary (rows split only by a fractional boundary not counted): bottom fifth median 0.0036, largest 0.0091; top fifth median 0.0050, largest 0.0108
 incidence (planet-weighted): top 0.000279, bottom 0.000142; R = 1.9699
 bootstrap 95%: [1.6173, 2.4563]; replicates finite 2000, infinite 0, undefined 0
 VERDICT: PASS
-planet 1: 10 histories; inventions by fifth [22.0, 33.0, 20.5, 28.7, 43.8] in exposure [175198, 175198, 175198, 175198, 175198]; incidence [1.26, 1.88, 1.17, 1.64, 2.5] per 10,000
-planet 2: 10 histories; inventions by fifth [26.2, 39.8, 27.0, 37.0, 49.0] in exposure [159838, 159838, 159838, 159838, 159838]; incidence [1.64, 2.49, 1.69, 2.31, 3.07] per 10,000
-planet 3: 10 histories; inventions by fifth [25.0, 33.0, 31.9, 29.7, 55.4] in exposure [158188, 158188, 158188, 158188, 158188]; incidence [1.58, 2.09, 2.01, 1.88, 3.5] per 10,000
-planet 4: 9 histories; inventions by fifth [17.0, 28.0, 43.4, 23.6, 30.0] in exposure [148099, 148099, 148099, 148099, 148099]; incidence [1.15, 1.89, 2.93, 1.59, 2.03] per 10,000
-planet 5: 10 histories; inventions by fifth [29.0, 35.3, 44.7, 38.0, 58.0] in exposure [201488, 201488, 201488, 201488, 201488]; incidence [1.44, 1.75, 2.22, 1.89, 2.88] per 10,000
-histories whose top exceeds their bottom: 38 of 49 (equal: 3)
+planet 1: 10 histories; incidence by fifth, histories equal: [1.22, 2.09, 1.04, 1.67, 2.36] per 10,000; raw totals (pooled over rows): inventions [22.0, 33.0, 20.5, 28.7, 43.8] in exposure [175198, 175198, 175198, 175198, 175198]
+planet 2: 10 histories; incidence by fifth, histories equal: [1.64, 2.62, 1.69, 2.43, 3.12] per 10,000; raw totals (pooled over rows): inventions [26.2, 39.8, 27.0, 37.0, 49.0] in exposure [159838, 159838, 159838, 159838, 159838]
+planet 3: 10 histories; incidence by fifth, histories equal: [1.55, 2.05, 2.04, 1.92, 3.5] per 10,000; raw totals (pooled over rows): inventions [25.0, 33.0, 31.9, 29.7, 55.4] in exposure [158188, 158188, 158188, 158188, 158188]
+planet 4: 9 histories; incidence by fifth, histories equal: [1.2, 1.94, 2.85, 1.65, 2.05] per 10,000; raw totals (pooled over rows): inventions [17.0, 28.0, 43.4, 23.6, 30.0] in exposure [148099, 148099, 148099, 148099, 148099]
+planet 5: 10 histories; incidence by fifth, histories equal: [1.48, 1.72, 2.23, 1.95, 2.93] per 10,000; raw totals (pooled over rows): inventions [29.0, 35.3, 44.7, 38.0, 58.0] in exposure [201488, 201488, 201488, 201488, 201488]
+all planets, planets equal: incidence by fifth [1.42, 2.08, 1.97, 1.92, 2.79] per 10,000
+histories whose top exceeds their bottom: 37 of 49 (equal: 5, below: 7)
 whole histories, no strata: R = 1.5429, 95% [1.2680, 1.8883], 49 measurable
 paired main on 20 pairs (by planet {1: 4, 2: 4, 3: 4, 4: 4, 5: 4}): R = 1.8205, 95% [1.3150, 2.6836]
 paired nopop on 20 pairs (by planet {1: 4, 2: 4, 3: 4, 4: 4, 5: 4}): R = 0.6453, 95% [0.4085, 1.0385]

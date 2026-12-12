@@ -1,14 +1,37 @@
-"""Usage: python -I gates/g4a_rescore.py <rows folder>. G4a check 2 re-score, exactly as fixed in docs/G4A_CHECK2_RESCORE.md (Codex review 052 and its rechecks)."""
+"""Usage: python -I gates/g4a_rescore.py <rows folder> <request json> [<per-history table out>].
+G4a check 2 re-score, exactly as fixed in docs/G4A_CHECK2_RESCORE.md (Codex review 052 and its rechecks).
+
+Fail-closed (Codex review 053, finding 1): the rows folder must hold, once each, every main history and every nopop
+history the request names, each extracted by gates/g4a_rescore_extract.py from a manifest-checked record."""
+import json
+import math
 import sys
 from pathlib import Path
+
 import numpy as np
 
-X = Path(sys.argv[1])
+X, REQ = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
+TABLE = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+
+
+def _span(t):
+    a, b = (t.split("-") + [t])[:2]
+    return range(int(a), int(b) + 1)
+
+
 recs = {}
 for f in sorted(X.glob("*.npz")):
     z = np.load(f, allow_pickle=False)
-    recs[(str(z["arm"]), int(z["planet"]), int(z["seed"]))] = dict(rows=z["rows"], missing=int(z["missing"]),
-                                                                   nonfinite=int(z["nonfinite"]))
+    if "source_sha256" not in z.files:
+        sys.exit(f"not scored: {f.name} was not extracted from a manifest-checked record")
+    k = (str(z["arm"]), int(z["planet"]), int(z["seed"]))
+    if k in recs:
+        sys.exit(f"not scored: two extractions of {k}")
+    recs[k] = dict(rows=z["rows"], missing=int(z["missing"]), nonfinite=int(z["nonfinite"]))
+want = {("", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["seeds"])}
+want |= {("nopop", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["arms"]["nopop"])}
+if want - set(recs):
+    sys.exit(f"not scored: the roster is incomplete; missing {sorted(want - set(recs))}")
 
 
 def shares(x):
@@ -16,7 +39,7 @@ def shares(x):
     n = len(x)
     lo_hi, hi_lo = n / 5.0, 4.0 * n / 5.0
     sb, st = np.zeros(n), np.zeros(n)
-    cut = 0.0                                    # extreme exposure from blocks cut at a boundary
+    cut = [0.0, 0.0]                             # bottom and top exposure from tied blocks cut at a boundary
     i = 0
     while i < n:
         j = i
@@ -26,10 +49,10 @@ def shares(x):
         ob = max(0.0, min(j, lo_hi) - max(i, 0.0))
         ot = max(0.0, min(j, n) - max(i, hi_lo))
         sb[i:j], st[i:j] = ob / k, ot / k
-        if i < lo_hi < j:
-            cut += ob
-        if i < hi_lo < j:
-            cut += ot
+        if k > 1 and i < lo_hi < j:          # a genuine tied block cut at a boundary (review 053, finding 4)
+            cut[0] += ob
+        if k > 1 and i < hi_lo < j:
+            cut[1] += ot
         i = j
     return sb, st, cut
 
@@ -54,7 +77,9 @@ def fifth_shares(x):
 def history(rows, stratified=True):
     """(T_h, B_h, info) for one history: Σ_s v_s It_s and Σ_s v_s Ib_s over comparable strata, or None."""
     if len(rows) == 0:
-        return None
+        return None, None, dict(strata=0, rows=0, inv=0, left_rows=0, left_inv=0, ext_events=0.0,
+                                cut=(0.0, 0.0), fifths=np.zeros(5), fifths_exp=np.zeros(5), fifths_ev=np.zeros(5),
+                                Eb=0.0, Et=0.0)
     keys = np.column_stack([rows[:, 0], rows[:, 3]]) if stratified else np.zeros((len(rows), 2))
     order = np.lexsort((rows[:, 2], keys[:, 1], keys[:, 0]))
     rows, keys = rows[order], keys[order]
@@ -67,12 +92,14 @@ def history(rows, stratified=True):
             comp.append((x, y))
         else:
             left_rows += len(s); left_inv += int(y.sum())
-    if not comp:
-        return None
+    if not comp:                                 # kept for the tallies (review 053, finding 3)
+        return None, None, dict(strata=0, rows=0, inv=0, left_rows=left_rows, left_inv=left_inv, ext_events=0.0,
+                                cut=(0.0, 0.0), fifths=np.zeros(5), fifths_exp=np.zeros(5), fifths_ev=np.zeros(5),
+                                Eb=0.0, Et=0.0)
     N = sum(len(x) for x, _ in comp)
     T = B = 0.0
-    ext_events = 0.0
-    cut_exp = ext_exp = 0.0
+    ext_events = sEb = sEt = 0.0
+    cut_b = cut_t = ext_exp = 0.0
     fifths_exp, fifths_ev = np.zeros(5), np.zeros(5)
     for x, y in comp:
         n = len(x)
@@ -82,12 +109,13 @@ def history(rows, stratified=True):
         T += v * Et / (n / 5.0)
         B += v * Eb / (n / 5.0)
         ext_events += Eb + Et
-        cut_exp += cut; ext_exp += 2 * n / 5.0
+        sEb += Eb; sEt += Et
+        cut_b += cut[0]; cut_t += cut[1]; ext_exp += n / 5.0
         S = fifth_shares(x)
         fifths_exp += S.sum(0); fifths_ev += (S * y[:, None]).sum(0)
     return T, B, dict(strata=len(comp), rows=N, inv=int(sum(y.sum() for _, y in comp)), left_rows=left_rows,
-                      left_inv=left_inv, ext_events=ext_events, cut_share=cut_exp / ext_exp,
-                      fifths_exp=fifths_exp, fifths_ev=fifths_ev)
+                      left_inv=left_inv, ext_events=ext_events, cut=(cut_b / ext_exp, cut_t / ext_exp),
+                      fifths=5.0 * fifths_ev / N, fifths_exp=fifths_exp, fifths_ev=fifths_ev, Eb=sEb, Et=sEt)
 
 
 def ratio(num, den):
@@ -135,8 +163,9 @@ def arm(name, stratified=True, only=None):
         if a != name or (only is not None and (p, s) not in only):
             continue
         h = history(d["rows"], stratified)
-        if h is not None:
-            H[(p, s)] = h[:2]; info[(p, s)] = h[2]
+        info[(p, s)] = h[2]
+        if h[0] is not None:
+            H[(p, s)] = h[:2]
     return H, info
 
 
@@ -154,21 +183,42 @@ print(f"rows left out: missing connected people {sum(d['missing'] for (a, p, s),
 print(f"comparable strata {sum(i['strata'] for i in info.values())}, rows {sum(i['rows'] for i in info.values())}, "
       f"inventions {sum(i['inv'] for i in info.values())}; left out: rows {sum(i['left_rows'] for i in info.values())}, "
       f"inventions {sum(i['left_inv'] for i in info.values())}")
-print(f"extreme-fifth exposure from blocks cut at a boundary: median {np.median([i['cut_share'] for i in info.values()]):.4f}, "
-      f"largest {max(i['cut_share'] for i in info.values()):.4f}")
+ci = [info[k]["cut"] for k in H]
+print(f"exposure from tied blocks cut at a fifth's boundary (rows split only by a fractional boundary not counted): "
+      f"bottom fifth median {np.median([c[0] for c in ci]):.4f}, largest {max(c[0] for c in ci):.4f}; "
+      f"top fifth median {np.median([c[1] for c in ci]):.4f}, largest {max(c[1] for c in ci):.4f}")
 print(f"incidence (planet-weighted): top {num:.6f}, bottom {den:.6f}; R = {Rv:.4f}")
 print(f"bootstrap 95%: [{lo:.4f}, {hi:.4f}]; replicates finite {nfin}, infinite {ninf}, undefined {nund}")
 cover = len(H) >= 25 and ext_hist >= 10
 verdict = ("INSUFFICIENT EVIDENCE" if not cover else ("PASS" if Rv >= 1.5 and lo > 1 else "FAIL"))
 print("VERDICT:", verdict)
-# beside: by planet, fifths
-for p in sorted({p for p, _ in H}):
-    ks = [k for k in info if k[0] == p]
+# beside: incidence by fifth with the mark's weights (each history's fifth incidence, histories equal within a planet,
+# planets equal), and raw totals labelled as such (review 053, finding 4)
+planets_m = sorted({p for p, _ in H})
+allw = np.zeros(5)
+for p in planets_m:
+    ks = sorted(k for k in H if k[0] == p)
+    w = np.mean([info[k]["fifths"] for k in ks], axis=0)
+    allw += w / len(planets_m)
     fe = sum(info[k]["fifths_exp"] for k in ks); fv = sum(info[k]["fifths_ev"] for k in ks)
-    print(f"planet {p}: {len(ks)} histories; inventions by fifth {np.round(fv, 1).tolist()} in exposure "
-          f"{np.round(fe).astype(int).tolist()}; incidence {np.round(fv / fe * 1e4, 2).tolist()} per 10,000")
-tops = sum(1 for k in H if H[k][0] > H[k][1]); ties = sum(1 for k in H if H[k][0] == H[k][1])
-print(f"histories whose top exceeds their bottom: {tops} of {len(H)} (equal: {ties})")
+    print(f"planet {p}: {len(ks)} histories; incidence by fifth, histories equal: {np.round(w * 1e4, 2).tolist()} per "
+          f"10,000; raw totals (pooled over rows): inventions {np.round(fv, 1).tolist()} in exposure "
+          f"{np.round(fe).astype(int).tolist()}")
+print(f"all planets, planets equal: incidence by fifth {np.round(allw * 1e4, 2).tolist()} per 10,000")
+# T and B are 5 x (events in the extreme fifth) / (comparable rows) in each history, so compare the event totals,
+# allowing for floating-point accumulation (review 053, finding 2)
+cmp_ = [(0 if math.isclose(info[k]["Et"], info[k]["Eb"], rel_tol=1e-9, abs_tol=1e-12)
+         else (1 if info[k]["Et"] > info[k]["Eb"] else -1)) for k in H]
+print(f"histories whose top exceeds their bottom: {cmp_.count(1)} of {len(H)} (equal: {cmp_.count(0)}, "
+      f"below: {cmp_.count(-1)})")
+if TABLE:
+    with TABLE.open("w") as fh:
+        fh.write("planet\tseed\tcomparable strata\tcomparable rows\tinventions\trows left out\t"
+                 "bottom-fifth events\ttop-fifth events\tincidence by fifth per 10,000 (1..5)\n")
+        for k in sorted(info):
+            i = info[k]
+            fh.write(f"{k[0]}\t{k[1]}\t{i['strata']}\t{i['rows']}\t{i['inv']}\t{i['left_rows']}\t{i['Eb']:.3f}\t"
+                     f"{i['Et']:.3f}\t{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}\n")
 Hw, _ = arm("", stratified=False)
 nw, dw = pooled(Hw); low, hiw, *_ = bootstrap(Hw)
 print(f"whole histories, no strata: R = {ratio(nw, dw):.4f}, 95% [{low:.4f}, {hiw:.4f}], {len(Hw)} measurable")
