@@ -76,7 +76,7 @@ None of these changes a mark in this run.
 
 **Carried forward from G4a:**
 - check 1: survival, war deaths and inequality;
-- check 2: whether a PASS on the re-score lifts it is Ben's decision once the result is in;
+- ~~check 2~~: lifted by Ben on 12 December 2026, after the re-score passed (see below);
 - check 10's first-contact comparison;
 - M1's items: epidemic deaths are a median 21.1% after the first village, against about 9% in G1, and island peoples still don't diverge faster.
 
@@ -90,3 +90,8 @@ Next comes the plan Ben approved on 27 November 2026: a scale design note, sensi
 - **The comparison arm:** with the population term off, the same comparison on matched pairs gives 0.65 (0.41–1.04).
 
 This is an association within the scored rows, not a causal measure. The published check 2 stays FAIL. Whether this PASS lifts check 2 from the carried-forward list is Ben's decision.
+
+**Ben's decision (12 December 2026): the re-score's PASS lifts check 2 from the carried-forward list.**
+- **What stands:** the published check 2 stays FAIL, as a record that its original measure could not reach its mark.
+- **What the PASS covers:** an association within the scored rows, as `docs/G4A_CHECK2_RESCORE.md` states. It says nothing about inventions outside those rows.
+- **What still goes into the next gate's records:** the exposure-matched measure of every invention.

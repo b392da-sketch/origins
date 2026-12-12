@@ -1609,3 +1609,8 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **The run:** all 100 histories completed, with zero invariant and accounting failures.
 - **The result:** set out in `docs/G4A_GATE_REPORT.md` for Ben's decision.
 - **Negative result:** check 2's rank correlation over band-centuries could not reach its mark. Inventions fall in 0.02% of rows, so even a perfect ordering scores at most +0.032. The measure was unsuited to rare events, and the plan's review did not catch it.
+
+**G4a check 2 re-scored (12 December 2026).**
+- **The measure:** fixed and reviewed before computing (reviews 052 and 053), then computed once on the verified release.
+- **The result:** PASS, R = 1.97 (95% interval 1.62–2.46). With the population term off, the same comparison gives 0.65 on matched pairs.
+- **Ben's decision:** check 2 is lifted from the carried-forward list. The published FAIL stays on record.

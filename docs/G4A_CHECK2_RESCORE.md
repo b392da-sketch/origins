@@ -102,3 +102,5 @@ The published report and its marks stand, and check 2 is recorded as failed. The
   - Raw totals pooled over rows are also printed, labelled as such.
 
 **What this establishes:** within the scored rows, comparing bands of the same history, century and way of life, band-centuries in the top fifth of connected people contain an invention about twice as often as those in the bottom fifth, with an interval clear of 1. The absolute rates are small: 2.8 against 1.4 per 10,000. The arm without the population term shows no such rise. That is consistent with the model's population term producing it, but this is not a causal test. Nothing here covers inventions outside the scored rows.
+
+**Ben's decision (12 December 2026):** this PASS lifts check 2 from G4a's carried-forward list. The published FAIL stays on record.
