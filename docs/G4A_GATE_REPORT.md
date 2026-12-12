@@ -81,3 +81,12 @@ None of these changes a mark in this run.
 - M1's items: epidemic deaths are a median 21.1% after the first village, against about 9% in G1, and island peoples still don't diverge faster.
 
 Next comes the plan Ben approved on 27 November 2026: a scale design note, sensitivity runs with calibration targets, then M4b.
+
+## Check 2 re-scored (12 December 2026)
+
+- **The result:** the re-score fixed in `docs/G4A_CHECK2_RESCORE.md`, computed once on the released records, gives **PASS**.
+- **The size:** within the same history, century and way of life, the top fifth of connected people has 1.97 times the invention incidence of the bottom fifth (95% interval 1.62–2.46).
+- **The rates:** 2.8 against 1.4 inventions per 10,000 band-centuries.
+- **The comparison arm:** with the population term off, the same comparison on matched pairs gives 0.65 (0.41–1.04).
+
+This is an association within the scored rows, not a causal measure. The published check 2 stays FAIL. Whether this PASS lifts check 2 from the carried-forward list is Ben's decision.

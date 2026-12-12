@@ -69,3 +69,29 @@ It uses the scored band-centuries of check 2: whole centuries of sampled bands (
 ## Not changed
 
 The published report and its marks stand, and check 2 is recorded as failed. The re-score's result is added beside it. Whether a PASS lifts check 2 from the carried-forward list is Ben's decision once the result is in.
+
+## Result (computed once, 12 December 2026)
+
+- **Computation:** run once on the 100 released records, each matched to `records.tsv` by sha256, after Codex closed review 052. The scripts are `gates/g4a_rescore_extract.py` and `gates/g4a_rescore.py`, and the full output is in `docs/G4A_CHECK2_RESCORE_RESULT.txt`.
+- **Coverage:**
+  - 49 of 50 main histories were measurable: 10 on each planet except planet 4, which had 9 (seed 6 died out in year 263).
+  - 48 histories had an invention in an extreme fifth.
+  - No rows lacked a connected population.
+  - The 8,043 comparable strata hold 4,214,056 rows and all 849 inventions. The 7,022 rows left out held no invention.
+  - A median 0.7% of extreme-fifth exposure came from tied blocks cut at a boundary, and at most 1.3%.
+- **Incidence**, planet-weighted: top fifth 2.79 per 10,000 band-centuries, bottom fifth 1.42.
+- **R = 1.97, 95% interval 1.62–2.46.** All 2,000 replicates were finite.
+
+**PASS** by the mark fixed beforehand (R ≥ 1.5 and lower end above 1).
+
+**Beside it, with no mark:**
+- In 38 of 49 histories the top fifth exceeds the bottom; 3 are equal.
+- Over whole histories, without strata: R = 1.54 (1.27–1.89).
+- On the 20 planet-and-seed pairs measurable in both arms (4 per planet):
+  - main R = 1.82 (1.32–2.68);
+  - with the population term switched off, R = 0.65 (0.41–1.04).
+  
+  This comparison is descriptive.
+- **The middle fifths.** In every planet the top fifth has the highest incidence or close to it. The middle fifths are not ordered: on planet 4 the third fifth is highest. The association is clearest between the extremes, and it is not a steady rise.
+
+**What this establishes:** within the scored rows, comparing bands of the same history, century and way of life, band-centuries in the top fifth of connected people contain an invention about twice as often as those in the bottom fifth, with an interval clear of 1. The absolute rates are small: 2.8 against 1.4 per 10,000. The arm without the population term shows no such rise. That is consistent with the model's population term producing it, but this is not a causal test. Nothing here covers inventions outside the scored rows.
