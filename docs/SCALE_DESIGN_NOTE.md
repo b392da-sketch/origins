@@ -42,7 +42,7 @@ These figures come from the stage logs of G4a run 2, where each stage logs a lin
    Effects of that growth, all in the late stages:
    - in stages 17–23 each checkpoint took about 12–18 minutes to restore and 12–22 to save, about 9–13% of each stage's job time;
    - the checkpoint grew from 907 MiB to 7,676 MiB;
-   - the restore peaked at 14.7–15.1 GB, on runners with 16 GB.
+   - late stages peaked at 14.7–15.4 GB, in the restore, the save or the final record, on runners with 16 GB.
 
 ### Where the time goes
 
@@ -78,7 +78,7 @@ These are separate observations, not one measurement:
 - **while running** (year 13,500 progress line): 7.97 GB anonymous and a 14.72 GB peak so far, set in the restore; that line does not report total memory in use;
 - **building the final record** (stage 24): 15.35 GB peak, above that stage's 15.11 GB restore peak.
 
-**Among the stages that continue, the peak is set in the restore, during the phases that rebuild the history (events, disease rows, the compact log); the final record build goes higher still.** The benchmark measures restore, running and save separately (section 2).
+**The peaks come from handling the history, not from running the living world: in the restore, during the phases that rebuild it (events, disease rows, the compact log), or in the save, which sets a stage's peak in some stages (stage 5: restore 8.25 GB, save 9.85 GB; stage 11: 14.51 and 14.68 GB), and highest in the final record build.** The benchmark measures restore, running and save peaks separately (section 2).
 
 ### Individuals now
 
@@ -113,7 +113,7 @@ These are separate observations, not one measurement:
 - **Runners:** three runners for each window. Speed is the median of the three; memory is the highest process peak of the three; restore and save are timed from a cold start (a fresh process, with the operating system's file cache dropped first, reading the checkpoint from local disk), median of three. Disk is reported but has no target.
 - **What each claim rests on:**
   - speed and memory at today's scale: the year-11,000 and year-13,500 windows directly;
-  - growth with history: the year-11,000 and year-13,500 windows, which have comparable living worlds and differ by 2,500 years of history. The target is stated over 5,000 years, so the growth between them is compounded to 5,000 years before it is compared with the 10% (at most 4.9% between the two windows). It is a short comparison, labelled as such;
+  - growth with history: the year-11,000 and year-13,500 fixtures, which have similar numbers of bands (not identical workloads) and differ by about 2,500 years of history. The target is stated over 5,000 years. For the fixtures' actual separation of Δ years, the comparison passes if growth is at most 1.10^(Δ/5,000) − 1 (4.9% at exactly 2,500 years). That is a **projection** that assumes growth continues at the same proportional rate, and it is reported as such: a slowdown that accelerates with older history could pass it. Direct verification needs a comparable pair about 5,000 years apart, which today's worlds do not offer;
   - the 10-million reference: not measurable in today's worlds. The 9,000-to-11,000 change gives a rough slope of time against bands, though both the living world and the history change between them; the estimate is labelled as a scenario, and the claim is tested directly when a later milestone produces a world of that size.
 
 **The target figures** (15 s, 8 GB, 5 minutes) are tunable starting values, like those in `params.py`, proposed for Ben's approval.

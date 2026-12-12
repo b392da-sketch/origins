@@ -137,7 +137,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Y=${{ steps.year.outputs.year }}
-          if [ "$Y" -ge "${{ inputs.stop_year }}" ]; then echo "checkpoint at year $Y reaches ${{ inputs.stop_year }}: the chain ends"; exit 0; fi
+          if [ "$Y" -ge "${{ inputs.stop_year }}" ]; then
+            echo "checkpoint at year $Y reaches ${{ inputs.stop_year }}: the chain ends; its fixtures:"
+            # the chain's three fixtures from every bench checkpoint artifact in the repository (one chain at a time:
+            # see the header); fails if a window has none (Codex recheck of 055, finding 4)
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --paginate \
+              -q '.artifacts[] | select(.name | startswith("bench-ckpt-s")) | select(.expired | not) | [.name, (.workflow_run.id | tostring), (.id | tostring)] | @tsv' \
+              > /tmp/artifacts.tsv
+            cat /tmp/artifacts.tsv
+            python ctl/gates/bench_check.py fixtures /tmp/artifacts.tsv FIXTURES.json
+            cat FIXTURES.json | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           N=$(( ${{ inputs.stage }} + 1 ))
           OUT=$(gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "${{ inputs.chain_tag }}" \
             -f ref=${{ inputs.ref }} -f prev_run=$GITHUB_RUN_ID -f stage=$N -f stop_year=${{ inputs.stop_year }} \
@@ -150,3 +161,10 @@ jobs:
           done
           echo "stage $N: run $ID, status $S" | tee -a "$GITHUB_STEP_SUMMARY"
           case "$S" in queued|in_progress|pending|waiting|requested) ;; *) echo "stage $N did not start"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-fixtures
+          path: FIXTURES.json
+          retention-days: 90
+          if-no-files-found: ignore

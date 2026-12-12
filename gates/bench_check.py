@@ -2,6 +2,7 @@
 
     python ctl/gates/bench_check.py verify-in  <ckpt dir> <stage> <ref> [<prev run> <prev log>]
     python ctl/gates/bench_check.py verify-out <ckpt dir> <log> <stage> <ref> <run id> <prev run> <reference tsv>
+    python ctl/gates/bench_check.py fixtures   <artifact listing> <FIXTURES.json>
 
 verify-in, before a stage runs: the incoming bundle has its three files (archive, sidecar, saved planet), they match
 its SHA256SUMS, and its PROVENANCE.json names the previous stage of the same chain and commit.
@@ -14,10 +15,15 @@ the incoming one. It then writes SHA256SUMS and PROVENANCE.json beside the files
 """
 import hashlib
 import json
+import os
 import pickle
 import re
 import sys
 from pathlib import Path
+
+# the saved planet is an origins.worldgen.Planet: unpickling imports the simulation's own code, from the checkout this
+# is run in (the script's own folder, ctl/gates, is what Python puts on the path; Codex recheck of 055, finding 1)
+sys.path.insert(0, os.getcwd())
 
 FILES = ("w4_s9.zip", "w4_s9.json", "w4_s9.planet")
 REF_ENV = {"python": "3.13.18", "numpy": "2.5.5", "arith": "3fdd0a42c607b327", "arith_recipe": 2,
@@ -57,8 +63,11 @@ def verify_in(d, stage, ref, prev="", log=""):
         for f in FILES:
             if listed.get(f) != sha(d / f):
                 fail(f"stage 1's {f} is missing from or does not match its SHA256SUMS")
-        year, seen = check_bundle(d, log)
-        prov.write_text(json.dumps({"stage": 1, "year": year, "from_year": None, "ref": ref, "run": prev,
+        text = Path(log).read_text(errors="replace")
+        if ref not in text:                              # the stage-1 job's own checkout (recheck of 055, finding 3)
+            fail(f"stage 1's job log does not show a checkout of {ref}")
+        year, seen = check_bundle(d, log, from_year=0)
+        prov.write_text(json.dumps({"stage": 1, "year": year, "from_year": 0, "ref": ref, "run": prev,
                                     "prev_run": None, "progress_lines_matched": seen,
                                     "note": "checked by stage 2 (first workflow version)"}, indent=1))
         print(f"stage 1's bundle verified by stage 2: year {year}, {seen} progress line(s) equal run 2's", flush=True)
@@ -76,14 +85,18 @@ def verify_in(d, stage, ref, prev="", log=""):
         fail(f"incoming checkpoint is stage {p['stage']}, not stage {stage - 1}")
     if p["ref"] != ref:
         fail(f"incoming checkpoint was made at {p['ref']}, not {ref}")
+    if str(p["run"]) != str(prev):
+        fail(f"incoming checkpoint's provenance names run {p['run']}, not the requested {prev}")
     if int(json.loads((d / "w4_s9.json").read_text())["year"]) != int(p["year"]):
         fail("sidecar year differs from PROVENANCE.json")
     print(f"incoming bundle verified: stage {p['stage']}, year {p['year']}, run {p['run']}", flush=True)
     return int(p["year"])
 
 
-def check_bundle(d, log, reftsv=None):
-    """The sidecar's environments, the saved planet, the archive's hash and the log's progress lines against run 2."""
+def check_bundle(d, log, reftsv=None, from_year=None):
+    """The sidecar's environments, the saved planet, the archive's hash and the log's progress lines against run 2:
+    every reference year after from_year up to the checkpoint's year must appear in the log and match (Codex recheck
+    of 055, finding 2: an empty or cut log passed)."""
     whole(d)
     meta = json.loads((d / "w4_s9.json").read_text())
     envs = meta["probe"].get("stage_envs", [])
@@ -108,19 +121,26 @@ def check_bundle(d, log, reftsv=None):
             if got != ref_rows[y]:
                 fail(f"year {y}: (people, events, bands) {got}, run 2 {ref_rows[y]}")
             seen.add(y)
-    return int(meta["year"]), len(seen)
+    year = int(meta["year"])
+    if from_year is None:
+        fail("the stage's starting year is not known, so its progress lines cannot be required")
+    want = {y for y in ref_rows if from_year < y <= year}
+    if want - seen:
+        fail(f"the log lacks run 2's progress lines for years {sorted(want - seen)}")
+    return year, len(seen)
 
 
 def verify_out(d, log, stage, ref, run, prev, reftsv):
-    year, seen = check_bundle(d, log, reftsv)
-    prev_year = None
     old = d / "PROVENANCE.json"
     if old.is_file():                                    # the incoming bundle's, still here: the stage restored it
         prev_year = int(json.loads(old.read_text())["year"])
-        if year <= prev_year:
-            fail(f"checkpoint year {year} is not later than the incoming {prev_year}")
-    elif stage != 1:
+    elif stage == 1:
+        prev_year = 0
+    else:
         fail("a later stage without the incoming PROVENANCE.json")
+    year, seen = check_bundle(d, log, reftsv, from_year=prev_year)
+    if year <= prev_year:
+        fail(f"checkpoint year {year} is not later than the incoming {prev_year}")
     (d / "SHA256SUMS").write_text("".join(f"{sha(d / f)}  {f}\n" for f in FILES))
     (d / "PROVENANCE.json").write_text(json.dumps({"stage": stage, "year": year, "from_year": prev_year,
                                                    "ref": ref, "run": run, "prev_run": prev or None,
@@ -129,10 +149,35 @@ def verify_out(d, log, stage, ref, run, prev, reftsv):
           f"{seen} progress line(s) equal run 2's", flush=True)
 
 
+WINDOWS = ((9000, 9500), (11000, 11500), (13500, 13829))   # the note's fixtures: the first checkpoint in each
+
+
+def fixtures(listing, out):
+    """The chain's three benchmark fixtures, from a listing of its checkpoint artifacts (one "name<TAB>run id<TAB>
+    artifact id" per line, names bench-ckpt-s<stage>-y<year>): the first checkpoint at or after each window's start,
+    which must lie inside the window. Writes FIXTURES.json; fails if any is missing (Codex recheck of 055, finding 4)."""
+    rows = []
+    for l in Path(listing).read_text().splitlines():
+        m = re.fullmatch(r"bench-ckpt-s(\d+)-y(\d+)\t(\d+)\t(\d+)", l.strip())
+        if m:
+            rows.append((int(m.group(2)), int(m.group(1)), m.group(3), m.group(4)))
+    rows.sort()
+    chosen = []
+    for lo, hi in WINDOWS:
+        first = next((r for r in rows if r[0] >= lo), None)
+        if first is None or first[0] > hi:
+            fail(f"no checkpoint between years {lo} and {hi} (first at or after {lo}: {first and first[0]})")
+        chosen.append({"window": [lo, hi], "year": first[0], "stage": first[1], "run": first[2], "artifact": first[3]})
+    Path(out).write_text(json.dumps(chosen, indent=1))
+    print("fixtures: " + ", ".join(f"year {c['year']} (stage {c['stage']}, run {c['run']})" for c in chosen), flush=True)
+
+
 if __name__ == "__main__":
     a = sys.argv
     if a[1] == "verify-in":
         verify_in(Path(a[2]), int(a[3]), a[4], *a[5:7])
+    elif a[1] == "fixtures":
+        fixtures(Path(a[2]), a[3])
     elif a[1] == "verify-out":
         verify_out(Path(a[2]), a[3], int(a[4]), a[5], a[6], a[7], a[8])
     else:

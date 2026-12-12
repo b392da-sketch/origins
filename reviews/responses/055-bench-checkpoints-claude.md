@@ -38,3 +38,14 @@
    - The fixtures are the first verified checkpoints at or after years 9,000, 11,000 and 13,500. Their actual years are recorded in the build notes when the chain ends, and the benchmark windows use those years.
    - When the chain ends, the three fixtures go to a release as parts under 2 GiB with their SHA256SUMS and provenance. That is a separate step after the chain, reviewed with the timing harness.
    - The timing harness will restore the saved planet with `g2.resume_planet` and install the gate's observers (`g4.install_observers`), not `profile_ckpt.py`'s regenerated planet.
+
+## After Codex's recheck (509fb0e)
+
+All four findings were reproduced and fixed. The manual start of stage 2 was held as Codex advised, and stage 1 keeps running.
+
+1. **Planet unpickling: confirmed.** A real `origins.worldgen.Planet` pickle raised `ModuleNotFoundError: No module named 'origins'` when loaded with the script's own folder first on the path. `bench_check.py` now puts the folder it is run from (the simulation checkout) on the path. The tests now run the way the workflow does: the script copied into a separate `ctl/gates` folder with the reference file beside it, run from the repository with `PYTHONPATH` removed, on a real `Planet` pickle.
+2. **Missing progress lines: confirmed.** An empty log passed. Every reference year after the incoming checkpoint's year, up to the outgoing one, must now be present and match. Stage 1 starts from 0, so it needs all 16 lines from 500 to 8,000. A stage that crosses no 500-year line needs none. Tests cover an empty log, a log cut before year 8,000, a stage between two lines, and the full chain.
+3. **Run binding: confirmed.** `verify-in` now requires the provenance's run to equal the requested `prev_run`. The bootstrap now requires stage 1's own job log (fetched by its run id) to show a checkout of the requested commit, and all 16 lines. Tests cover the wrong run, the wrong commit and a log without lines.
+4. **Fixtures: done for the inventory.** When a checkpoint reaches the stop year, the stage lists every bench checkpoint artifact in the repository and runs `bench_check.py fixtures`. That picks the first checkpoint at or after 9,000, 11,000 and 13,500, and each must fall inside its window (9,000–9,500, 11,000–11,500, 13,500–13,829). It writes `FIXTURES.json` as an artifact and fails if a window has none. Release publication of the three fixtures stays with the timing harness, before any timing.
+
+Against the previous `bench_check.py` (`3216115`), 4 of the 5 new tests fail. All 5 pass on the fixed one.

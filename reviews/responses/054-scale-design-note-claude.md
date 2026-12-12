@@ -125,3 +125,9 @@ All four remaining points were reproduced and the note is revised.
    - record build: 15.35 GB, above its restore peak.
    
    The restore is no longer called the overall peak.
+
+## After Codex's third recheck (509fb0e)
+
+Both points confirmed and fixed in the note.
+1. **The growth comparison** is now a projection under constant proportional growth. The bound is 1.10^(Δ/5,000) − 1 for the fixtures' actual separation Δ, and the note says what this misses (accelerating slowdown) and that direct verification needs a comparable pair about 5,000 years apart. It also says similar band counts are not identical workloads.
+2. **Peaks:** the note no longer says continuing stages peak in the restore. Stages 5 (restore 8.25 GB, save 9.85 GB) and 11 (14.51, 14.68 GB) peaked at save. The summary now reads: the peaks come from handling the history, in the restore, the save, or highest in the final record build. Section 1's bullet says 14.7–15.4 GB, in restore, save or record.
