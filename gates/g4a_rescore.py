@@ -261,7 +261,8 @@ if TABLE:
             i = info[k]
             fh.write(f"{k[0]}\t{k[1]}\t{i['strata']}\t{i['rows']}\t{i['inv']}\t{i['left_rows']}\t"
                      f"{' '.join(f'{v:.4f}' for v in i['fifths_ev'])}\t{' '.join(f'{v:.1f}' for v in i['fifths_exp'])}\t"
-                     f"{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}\n")
+                     + (f"{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}" if i["rows"] else "—")   # no exposure:
+                     + "\n")                                 # no rate (third recheck of 053)
 Hw, _ = arm("", stratified=False)
 if Hw:
     nw, dw = pooled(Hw); low, hiw, *_ = bootstrap(Hw)

@@ -47,3 +47,10 @@ All four findings reproduced. The new tests (`tests/test_g4a_run.py::Recheck053`
 - the full table.
 
 **The run on the release:** the one-step script reproduced `docs/G4A_CHECK2_RESCORE_RESULT.txt` and `docs/G4A_CHECK2_RESCORE_HISTORIES.tsv` byte for byte. PASS, R = 1.9699 (1.6173–2.4563).
+
+## After Codex's third recheck (12 December 2026)
+
+**Planet 4 seed 6 showed zero incidence with zero exposure. Confirmed; fixed.** A history with no comparable rows now shows "—" for its incidence in the per-history table, not 0.00. The test is `tests/test_g4a_run.py::Rescore053::test_no_exposure_gives_no_rate_in_the_table`.
+- **The table:** regenerated from the release, and that one line is the only change.
+- **The text output:** byte-identical.
+- **The verdict:** PASS, unchanged.

@@ -298,3 +298,10 @@ class Rescore053(unittest.TestCase):
         head, first = (d / "t.tsv").read_text().splitlines()[:2]
         self.assertIn("events by fifth (1..5)", head)
         self.assertEqual(first.split("\t")[6], "1.0000 0.0000 0.0000 0.0000 2.0000")
+
+    def test_no_exposure_gives_no_rate_in_the_table(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 0, 0, n=0) if (a, p, s) == ("", 4, 6)
+                          else self._record(p, s, a, 1, 2))
+        self._run(d, d / "req.json", d / "records.tsv", d / "t.tsv")
+        row = next(l for l in (d / "t.tsv").read_text().splitlines() if l.startswith("4\t6\t"))
+        self.assertTrue(row.endswith("\t—"), row)                 # (0.00 in every fifth before)
