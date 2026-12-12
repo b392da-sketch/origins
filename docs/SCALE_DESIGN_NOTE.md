@@ -73,7 +73,12 @@ The restore of the year-13,467 checkpoint, by phase (stage 23 log; memory in use
 | Compact log built | 12.18 | 14.72 |
 | World built | 13.34 | 14.72 |
 
-At year 13,500, while running, the process held 7.97 GB of anonymous memory, the rest of the 13.34 GB being mapped files. The last stage restored at a 15.11 GB peak and reached 15.35 GB building the record. **The peak comes in the restore, during the phases that rebuild the history (events, disease rows, the compact log), not from the living world alone.**
+These are separate observations, not one measurement:
+- **at the end of the restore** (world built): 13.34 GB in use, of which 5.93 GB anonymous;
+- **while running** (year 13,500 progress line): 7.97 GB anonymous and a 14.72 GB peak so far, set in the restore; that line does not report total memory in use;
+- **building the final record** (stage 24): 15.35 GB peak, above that stage's 15.11 GB restore peak.
+
+**Among the stages that continue, the peak is set in the restore, during the phases that rebuild the history (events, disease rows, the compact log); the final record build goes higher still.** The benchmark measures restore, running and save separately (section 2).
 
 ### Individuals now
 
@@ -98,18 +103,18 @@ At year 13,500, while running, the process held 7.97 GB of anonymous memory, the
 **How big a step this is.** At today's plateau, 15 s a year is a 4–5× cut. If time grows in proportion to the number of bands, 15 s at 75,000 bands means about 9.8 s at today's 49,000: about 7× faster than stage 23's 73. The old profile cannot tell whether NumPy alone reaches that. The benchmark profile (section 3, step 1) is the first evidence either way, and the note says so to Ben now rather than later.
 
 **What it would mean:**
-- **Gate histories:** today the first 8,100 years of planet 4 take about 4.5 hours. If they stay as they are and the remaining 5,700 years run at no more than 15 s each, the history would take about 28 hours plus checkpoints, instead of about 111–114: 6–7 stages instead of 24. That rests on the target holding across the whole plateau, which a single benchmark window does not show; the scaling checks below test it.
+- **Gate histories:** today the first 8,100 years of planet 4 take about 4.5 hours. If they stay as they are and the remaining 5,700 years run at no more than 15 s each, the history would take about 28.4 hours plus checkpoints, instead of about 111–114: about 7 stages instead of 24. That rests on the target holding across the whole plateau, which a single benchmark window does not show; the scaling checks below test it.
 - **Sensitivity runs:** the next item in the plan becomes affordable.
 - **The memory target** keeps a full restore well clear of the runners' 16 GB.
 
 **How the target is measured:** a fixed benchmark.
 - **The checkpoints:** planet 4 seed 9 run once on the current code, keeping three checkpoints that stay fixed: about year 9,000 (about 37,000 bands, early history), about year 11,000 (about 49,000 bands) and about year 13,500 (about 49,000 bands, two and a half thousand years more history). They are kept as release assets with their digests.
 - **The window:** 20 years from each checkpoint, with Python, NumPy and the BLAS thread count pinned (one thread), gate observers on as in a gate run, and separate timers for restore, simulation and save.
-- **Runners:** three runners for each window. Speed is the median of the three; memory is the highest process peak of the three; restore and save are timed from a cold start (a fresh process reading the checkpoint from local disk), median of three. Disk is reported but has no target.
+- **Runners:** three runners for each window. Speed is the median of the three; memory is the highest process peak of the three; restore and save are timed from a cold start (a fresh process, with the operating system's file cache dropped first, reading the checkpoint from local disk), median of three. Disk is reported but has no target.
 - **What each claim rests on:**
   - speed and memory at today's scale: the year-11,000 and year-13,500 windows directly;
-  - growth with history: the year-11,000 and year-13,500 windows, which have comparable living worlds and differ in history length;
-  - the 10-million reference: not measurable in today's worlds. The 9,000 and 11,000 windows give the slope of time against bands, which estimates it; the estimate is labelled as such, and the claim is tested directly when a later milestone produces a world of that size.
+  - growth with history: the year-11,000 and year-13,500 windows, which have comparable living worlds and differ by 2,500 years of history. The target is stated over 5,000 years, so the growth between them is compounded to 5,000 years before it is compared with the 10% (at most 4.9% between the two windows). It is a short comparison, labelled as such;
+  - the 10-million reference: not measurable in today's worlds. The 9,000-to-11,000 change gives a rough slope of time against bands, though both the living world and the history change between them; the estimate is labelled as a scenario, and the claim is tested directly when a later milestone produces a world of that size.
 
 **The target figures** (15 s, 8 GB, 5 minutes) are tunable starting values, like those in `params.py`, proposed for Ben's approval.
 
@@ -117,7 +122,7 @@ At year 13,500, while running, the process held 7.97 GB of anonymous memory, the
 
 These steps follow the approved decision: NumPy first. A compiled extension is raised again only if a profile shows it is needed. Every change must give exactly the same history, checked by the save digest (`persist.digest`) and `tests/test_m0.py::Replay`. Each is reviewed by Codex before it goes into a run.
 
-1. **Profile the final code at a mature state.** Run planet 4 seed 9 to its plateau on the current code, keep that checkpoint as the benchmark, and profile 20 years on three runners.
+1. **Profile the final code at a mature state.** Replay planet 4 seed 9 on the current code, keep its checkpoints near years 9,000, 11,000 and 13,500 as the benchmark fixtures (`.github/workflows/bench.yml`), and time and profile 20 years from each on three runners.
 2. **Keep the history out of memory.**
    - **The change:** events, disease rows and the polity, language, places and trade logs are written to files on disk as they are made, instead of being held in memory and rewritten at every save.
    - **Reading:** the reports, `explain.py` and the passes that read past events (the places pass) read the files on demand.
@@ -127,9 +132,9 @@ These steps follow the approved decision: NumPy first. A compiled extension is r
      - **Event numbers are positions** that causes point to (`explain.py`); they must not move.
      - **Each checkpoint names its history exactly:** each file's length and a running hash of its contents, so a checkpoint paired with the wrong or a damaged history fails loudly at restore.
      - **Order of writing:** files are flushed before the checkpoint that names them is written; a crash between the two leaves the previous checkpoint valid, and the extra tail is cut back to its length on restore.
-     - **Branching and moving between runners:** restoring an earlier checkpoint cuts the files back to its lengths (or copies them); a stage on another runner carries the files with the checkpoint.
+     - **Branching and moving between runners:** a history file shared by several retained checkpoints is never cut back, since that would destroy the later ones (Codex, recheck of 054, finding 2). Restoring an earlier checkpoint to continue from it starts a new branch: a copy of the prefix, or a new file that refers to the shared prefix and appends only its own records. Both the old line and the new branch must stay restorable. A stage on another runner carries the files with the checkpoint.
      - **The digest** today hashes the event count, the last event and a recent window, so a change to an older event can pass it. It gains the running hashes of the whole history.
-   - **Tests:** an uninterrupted run against a run stopped and restored at several points, comparing the complete ordered history, explanations of old and recent events, and the gate record; a crash between file and checkpoint; restoring an earlier checkpoint and continuing.
+   - **Tests:** an uninterrupted run against a run stopped and restored at several points, comparing the complete ordered history, explanations of old and recent events, and the gate record; a crash between file and checkpoint; restoring an earlier checkpoint, continuing on a new branch, and then restoring the later checkpoint of the original line, both giving their own complete histories.
    - **Older saves:** gate checkpoints are deleted as runs go, so the proposal is to retire saves of the old layout, with a clear error on loading one, unless Ben wants a converter (which would be validated against a populated save's logs and event numbers).
 3. **Vectorise the per-pair and per-band loops,** in the order the new profile gives. Not all of them can be vectorised end to end:
    - **Fission and merging** change recipient groups, cell occupancy and sizes within the pass, with ordered random draws and event numbers; review 050 found a real failure from a stale snapshot there. Only their read-only calculations can be batched.
@@ -162,7 +167,7 @@ Bryant et al.'s thresholds are about how much chance in individual births and de
 
 ### The size: the budget and the per-polity floor cannot both hold
 
-The first draft proposed about 10,000 followed people with at least about 100 in each chiefdom or state. On planet 4 seed 9 at year 13,500 there are 1,252 chiefdoms and 49 states, so the floor alone would need at least 130,100 people (Codex, review 054, finding 1, reproduced from the published record). Their recorded populations run from 65 to many thousands, median 381, so in the smallest a floor of 100 cannot be met at all. One of the three has to give way:
+The first draft proposed about 10,000 followed people with at least about 100 in each chiefdom or state. On planet 4 seed 9 at year 13,500 there are 1,252 simple and 49 complex chiefdoms, and no states, so the floor alone would need at least 130,100 people (Codex, review 054, finding 1, reproduced from the published record). Their recorded populations run from 65 to many thousands, median 381: one has fewer than 100 people and five fewer than 150, so a floor cannot always be met. One of the three has to give way:
 
 | Option | What is followed | Size at planet 4's plateau | What it is good for | What it cannot do |
 |---|---|---|---|---|
@@ -170,7 +175,13 @@ The first draft proposed about 10,000 followed people with at least about 100 in
 | **B. Floor in every polity** | about 100 in every chiefdom or state, plus bands outside polities | 130,000 or more, growing with the number of polities | per-polity figures everywhere | stay within a fixed budget; about as many people again as the individuals at seats today, cost unmeasured |
 | **C. Two-stage sample (recommended)** | about 50 polities drawn with known chances (larger polities more likely), about 150 people (30 families) in each, and about 2,500 in bands outside polities, drawn by region | about 10,000 | lineages and family lives followed in depth in a fixed set of places, with weights that let figures be scaled to the world | figures for polities not drawn; a polity that ends passes its families to whatever replaces them, and a new polity is drawn only by the stated chance |
 
-Option C is the standard survey design for this problem (clusters drawn with known chances, then units within them). It keeps a fixed budget, gives each followed polity enough families for its own figures, and records every person's chance of inclusion so the figures can be weighted.
+Option C is the standard survey design for this problem (clusters drawn with known chances, then units within them). It keeps a fixed budget and aims to give each followed polity enough families for figures of its own; whether it does is measured once it runs, not assumed.
+
+**Ben chose option C (12 December 2026).** Its build-step design must settle these rules before any code (Codex, recheck of 054, finding 1):
+- **Quotas and shortfalls:** a drawn polity's quota is about 150 or all its eligible people (not already individuals at a seat), whichever is smaller; a shortfall is left unspent, not given to other polities, so the drawing chances stay as stated.
+- **Turnover:** what happens when a followed polity ends, splits or is conquered: its families stay followed and keep their recorded route into the sample (inherited by the successor, not drawn at the successor's own chance); a vacancy among the roughly 50 is filled by a new draw at its stated chance.
+- **Weights:** the chance of inclusion is recorded at selection, and the design states how it carries through births (a child takes its followed parent's), marriage into the sample, migration and succession, so that world figures can be weighted; where a route has no defined chance, figures from it are reported unweighted and labelled.
+- **Precision:** the uncertainty of per-polity and world figures is estimated under the design (clusters, unequal chances, attrition), and reported with them.
 
 ### How followed people live inside their groups
 

@@ -3,16 +3,25 @@ name: bench
 # The scale benchmark's checkpoints (docs/SCALE_DESIGN_NOTE.md, section 2; Ben approved the note on 12 December 2026).
 # Replays planet 4 seed 9 exactly as G4a run 2 did (gates/requests/bench.json, the same gate code and settings), one
 # 4.5-hour stage per run, and keeps every stage's checkpoint as an artifact (the gate deletes them). Each run starts
-# the next until a checkpoint reaches stop_year. Every stage checks out the same commit (ref), so changes to main
-# during the chain cannot enter the replay. Start the first stage with:
-#   gh workflow run bench.yml -f ref=<commit sha>
-# A stage that fails stops the chain; continue it by hand by naming the last good run in prev_run and its stage.
+# the next until a checkpoint reaches stop_year.
+#
+# Two checkouts (Codex review 055): the simulation at `ref`, a full commit SHA that is the same for every stage, and
+# this workflow's own commit in ctl/, for the checks (gates/bench_check.py) and the reference values of run 2. Each
+# stage checks the incoming bundle (its files, SHA256SUMS, and PROVENANCE.json naming the previous stage at the same
+# commit) before running, and checks its own checkpoint against run 2 (environments, planet, every 500-year progress
+# line) before uploading it or starting the next stage. Stages are started on the tag `chain_tag`, so later edits
+# to this file on main do not change a running chain.
+#
+# Start:     git tag bench-wf-N <commit of this file> && git push origin bench-wf-N
+#            gh workflow run bench.yml --ref bench-wf-N -f ref=<simulation commit SHA> -f chain_tag=bench-wf-N
+# Continue by hand after a failure: the same, adding -f prev_run=<last good run> -f stage=<its stage + 1>.
+# Do not start a second chain while one runs: the concurrency group keeps one run going and one waiting.
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Commit to run (the same for every stage)"
+        description: "Simulation commit (full SHA, the same for every stage)"
         required: true
       prev_run:
         description: "Run holding the previous stage's checkpoint (empty for the first stage)"
@@ -23,6 +32,9 @@ on:
       stop_year:
         description: "Stop starting stages once a checkpoint reaches this year"
         default: "13500"
+      chain_tag:
+        description: "Tag of this workflow's commit, on which the next stage is started"
+        default: "bench-wf-2"
 
 permissions:
   contents: read
@@ -36,8 +48,12 @@ env:
   OMP_NUM_THREADS: "1"
 
 concurrency:
-  group: bench-chain              # one stage at a time
+  group: bench-chain
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
 
 jobs:
   stage:
@@ -45,12 +61,23 @@ jobs:
     timeout-minutes: 350
     name: bench stage ${{ inputs.stage }}
     steps:
+      - name: the inputs
+        run: |
+          [[ "${{ inputs.ref }}" =~ ^[0-9a-f]{40}$ ]] || { echo "ref must be a full commit SHA"; exit 1; }
+          [[ "${{ inputs.stage }}" =~ ^[0-9]+$ ]] || { echo "stage must be a number"; exit 1; }
+          if [ "${{ inputs.stage }}" != 1 ] && [ -z "${{ inputs.prev_run }}" ]; then echo "a later stage needs prev_run"; exit 1; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+      - name: the simulation commit
+        run: test "$(git rev-parse HEAD)" = "${{ inputs.ref }}"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: ctl
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.13.18"
       - run: pip install -r requirements-gate.txt
       - uses: actions/download-artifact@v4
         if: inputs.prev_run != ''
@@ -60,31 +87,40 @@ jobs:
           merge-multiple: true
           run-id: ${{ inputs.prev_run }}
           github-token: ${{ github.token }}
+      - name: check the incoming checkpoint
+        if: inputs.prev_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la /tmp/ckpt
+          gh run view ${{ inputs.prev_run }} --repo "$GITHUB_REPOSITORY" --log > /tmp/prev_job.log
+          python ctl/gates/bench_check.py verify-in /tmp/ckpt ${{ inputs.stage }} ${{ inputs.ref }} ${{ inputs.prev_run }} /tmp/prev_job.log
       - name: run the stage
         run: |
-          ls -la /tmp/ckpt 2>/dev/null || echo "no checkpoint: the first stage"
-          if [ -n "${{ inputs.prev_run }}" ] && [ ! -f /tmp/ckpt/w4_s9.zip ]; then
-            echo "run ${{ inputs.prev_run }} holds no checkpoint w4_s9.zip"; exit 1
-          fi
           mkdir -p /tmp/ckpt
           CKPT=/tmp/ckpt gates/run_job.sh gates/requests/bench.json run "4:9"
-          cat log_4:9.txt
+          cp "log_4:9.txt" log_w4s9.txt
+          cat log_w4s9.txt
       - id: year
-        name: the checkpoint's year
+        name: check the checkpoint against run 2
         run: |
-          if [ -f /tmp/ckpt/w4_s9.json ]; then
-            Y=$(python3 -c "import json;print(json.load(open('/tmp/ckpt/w4_s9.json'))['year'])")
-            echo "year=$Y" >> "$GITHUB_OUTPUT"
-            ( cd /tmp/ckpt && sha256sum w4_s9.zip w4_s9.json w4_s9.planet* 2>/dev/null ) | tee /tmp/ckpt/SHA256SUMS
-            echo "checkpoint at year $Y"
-          else
-            echo "year=done" >> "$GITHUB_OUTPUT"; echo "no checkpoint left: the history finished"
+          if [ ! -f /tmp/ckpt/w4_s9.json ]; then
+            echo "no checkpoint: the history finished before a checkpoint reached ${{ inputs.stop_year }}, so the chain lacks its last fixture"
+            exit 1
           fi
+          python ctl/gates/bench_check.py verify-out /tmp/ckpt log_w4s9.txt ${{ inputs.stage }} ${{ inputs.ref }} \
+            $GITHUB_RUN_ID "${{ inputs.prev_run }}" ctl/gates/requests/bench_reference.tsv
+          cat /tmp/ckpt/SHA256SUMS /tmp/ckpt/PROVENANCE.json
+          echo "year=$(python3 -c "import json;print(json.load(open('/tmp/ckpt/PROVENANCE.json'))['year'])")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: steps.year.outputs.year != 'done'
         with:
           name: bench-ckpt-s${{ inputs.stage }}-y${{ steps.year.outputs.year }}
-          path: /tmp/ckpt/
+          path: |
+            /tmp/ckpt/w4_s9.zip
+            /tmp/ckpt/w4_s9.json
+            /tmp/ckpt/w4_s9.planet
+            /tmp/ckpt/SHA256SUMS
+            /tmp/ckpt/PROVENANCE.json
           retention-days: 90
           compression-level: 0
           if-no-files-found: error
@@ -92,15 +128,24 @@ jobs:
         if: always()
         with:
           name: bench-log-s${{ inputs.stage }}
-          path: log_*.txt
+          path: log_w4s9.txt
           retention-days: 90
+          if-no-files-found: warn
       - name: start the next stage
-        if: steps.year.outputs.year != 'done'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           Y=${{ steps.year.outputs.year }}
           if [ "$Y" -ge "${{ inputs.stop_year }}" ]; then echo "checkpoint at year $Y reaches ${{ inputs.stop_year }}: the chain ends"; exit 0; fi
-          gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}" \
-            -f ref=${{ inputs.ref }} -f prev_run=$GITHUB_RUN_ID -f stage=$(( ${{ inputs.stage }} + 1 )) -f stop_year=${{ inputs.stop_year }}
-          echo "started stage $(( ${{ inputs.stage }} + 1 ))"
+          N=$(( ${{ inputs.stage }} + 1 ))
+          OUT=$(gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "${{ inputs.chain_tag }}" \
+            -f ref=${{ inputs.ref }} -f prev_run=$GITHUB_RUN_ID -f stage=$N -f stop_year=${{ inputs.stop_year }} \
+            -f chain_tag=${{ inputs.chain_tag }} 2>&1)
+          echo "$OUT"
+          ID=$(echo "$OUT" | grep -oE 'runs/[0-9]+' | tail -n 1 | cut -d/ -f2)
+          [ -n "$ID" ] || { echo "the next stage's run id was not returned"; exit 1; }
+          for i in 1 2 3 4 5 6; do
+            S=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$ID -q .status) && break; sleep 10
+          done
+          echo "stage $N: run $ID, status $S" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$S" in queued|in_progress|pending|waiting|requested) ;; *) echo "stage $N did not start"; exit 1 ;; esac

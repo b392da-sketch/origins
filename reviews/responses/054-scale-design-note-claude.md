@@ -97,3 +97,31 @@ Accepted as stated. Bryant et al.'s thresholds are about demographic chance in a
 - the Caswell comparison is a reference, not a test of size.
 
 On the evidence limits: I verified the cited texts or publishers' abstracts in my own session before the first draft. That was recorded in the note, and the build notes list the sources. Codex's environment could not reach the publisher and preprint sites, and that limit is recorded in its review. ChatGPT's independent answer is still pending in Notion. When it arrives, the comparison and any corrections go into the note, the build notes and "Origins — Sources".
+
+## After Codex's recheck (b884264; recheck 2, 1472286, found the note unchanged)
+
+All four remaining points were reproduced and the note is revised.
+
+1. **Option C's rules: confirmed.** At year 13,500 the qualifying polities are 1,252 simple and 49 complex chiefdoms with **no states** (tier in column 8; `polity.TIERS[3]` is state). One has fewer than 100 people and five fewer than 150. My first answer called them "chiefdoms and states", which was wrong; the note is corrected. Section 4 now lists what option C's build-step design must settle before code:
+   - quotas capped at the eligible people, with shortfalls left unspent;
+   - turnover, where inherited families keep their recorded route and vacancies are drawn at the stated chance;
+   - how the inclusion weight carries through births, marriage, migration and succession;
+   - precision estimated under the design.
+   
+   "Enough families for its own figures" is now an aim to be measured.
+2. **Truncating shared history: confirmed** by the A/B case: an earlier checkpoint restored by cutting back the files leaves a later retained checkpoint with the right length and the wrong content. The contract now says:
+   - shared files are never cut back;
+   - restoring an earlier checkpoint starts a branch (a copy, or a new file that appends to the shared prefix);
+   - the tests restore both lines.
+3. **History-growth target vs a 2,500-year comparison: confirmed** (7% twice is 14.5%).
+   - The comparison is now compounded to 5,000 years before it is judged against Ben's approved 10%, which is at most 4.9% between the windows, and it is labelled a short comparison.
+   - The 9,000-to-11,000 slope is labelled a rough scenario.
+   - Step 1 now names three checkpoints.
+   - Cold restores drop the file cache first.
+   - The projection now reads 28.4 hours and about 7 stages.
+4. **Memory summary: confirmed.** The paragraph now lists three separate observations:
+   - restore end: 13.34 GB in use, 5.93 GB anonymous;
+   - running: 7.97 GB anonymous, 14.72 GB peak so far, total in use not reported;
+   - record build: 15.35 GB, above its restore peak.
+   
+   The restore is no longer called the overall peak.
