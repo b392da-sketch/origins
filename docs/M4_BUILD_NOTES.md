@@ -1618,3 +1618,9 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Scale design note drafted (12 December 2026),** in `docs/SCALE_DESIGN_NOTE.md`.
 - **Literature for the followed sample:** checked and recorded there: Bryant et al. 2024, Murphy 2004, Calderón-Bernal et al. 2025/2026, Hammel et al. 1979, Parry & Evans 2008 and Caswell 2019.
 - **ChatGPT's independent check:** posted to "Origins — Research questions" on 12 December 2026. The comparison follows when it comes in.
+
+**After Codex review 054 (12 December 2026).** All six findings were reproduced and the note revised (answer in `reviews/responses/054-scale-design-note-claude.md`).
+- **Negative result:** the first draft's followed sample could not exist as written. A floor of 100 in each of planet 4's 1,301 chiefdoms and states needs 130,100 people against a budget of 10,000, and the smallest chiefdoms have fewer than 100 people. Ben now chooses which gives way.
+- **Correction:** the draft read the late rise in time per year as an effect of history length. The stage rates are too irregular (62.6–91.2 s) to show that, so the benchmark now measures it directly on two checkpoints with comparable living worlds.
+- **Correction:** the profile's trade and partnership shares are nested, not additive.
+- **Unexpected-behaviour log:** nothing new; these are findings about the note, not the world.
