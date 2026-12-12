@@ -69,12 +69,14 @@ class BenchCheck(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(json.loads((d / "PROVENANCE.json").read_text())["progress_lines_matched"], 16)
         self.assertEqual(self.run_("verify-in", d, 2, SHA, 11).returncode, 0)
+        self.assertEqual(json.loads((d / "PROVENANCE.json").read_text())["chain"], ["11"])
         self.assertNotEqual(self.run_("verify-in", d, 3, SHA, 11).returncode, 0)        # wrong stage
         self.assertNotEqual(self.run_("verify-in", d, 2, "b" * 40, 11).returncode, 0)   # wrong commit
         self.assertNotEqual(self.run_("verify-in", d, 2, SHA, 99).returncode, 0)        # wrong run
         bundle(d, 8662)                                                                  # stage 2 saved over it
         r = self.run_("verify-out", d, log(self.tmp / "l2", 8101, 8662), 2, SHA, 12, 11, REF)
         self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(json.loads((d / "PROVENANCE.json").read_text())["chain"], ["11", "12"])
         bundle(d, 8800)                                       # a stage between two 500-year lines needs none
         self.assertEqual(self.run_("verify-out", d, log(self.tmp / "l3", 8662, 8800), 3, SHA, 13, 12, REF).returncode, 0)
         bundle(d, 8700)                                                                  # earlier than incoming
@@ -133,6 +135,13 @@ class BenchCheck(unittest.TestCase):
         self.assertEqual([f["year"] for f in json.loads(out.read_text())], [9049, 11157, 13689])
         ls.write_text("bench-ckpt-s3-y9049\t3\t30\nbench-ckpt-s12-y11600\t12\t120\nbench-ckpt-s23-y13689\t23\t230\n")
         self.assertNotEqual(self.run_("fixtures", ls, out).returncode, 0)                # 11,000 window missed
+        # another chain's checkpoint in the 11,000 window is not taken
+        ls.write_text("bench-ckpt-s3-y9049\t3\t30\nbench-ckpt-s11-y11157\t911\t110\nbench-ckpt-s23-y13689\t23\t230\n")
+        prov = self.tmp / "P.json"
+        prov.write_text(json.dumps({"chain": ["1", "3", "11", "23"]}))
+        self.assertNotEqual(self.run_("fixtures", ls, out, prov).returncode, 0)
+        prov.write_text(json.dumps({"chain": ["1", "3", "911", "23"]}))
+        self.assertEqual(self.run_("fixtures", ls, out, prov).returncode, 0)
 
 
 if __name__ == "__main__":

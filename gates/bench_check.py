@@ -2,7 +2,7 @@
 
     python ctl/gates/bench_check.py verify-in  <ckpt dir> <stage> <ref> [<prev run> <prev log>]
     python ctl/gates/bench_check.py verify-out <ckpt dir> <log> <stage> <ref> <run id> <prev run> <reference tsv>
-    python ctl/gates/bench_check.py fixtures   <artifact listing> <FIXTURES.json>
+    python ctl/gates/bench_check.py fixtures   <artifact listing> <FIXTURES.json> <last PROVENANCE.json>
 
 verify-in, before a stage runs: the incoming bundle has its three files (archive, sidecar, saved planet), they match
 its SHA256SUMS, and its PROVENANCE.json names the previous stage of the same chain and commit.
@@ -68,7 +68,7 @@ def verify_in(d, stage, ref, prev="", log=""):
             fail(f"stage 1's job log does not show a checkout of {ref}")
         year, seen = check_bundle(d, log, from_year=0)
         prov.write_text(json.dumps({"stage": 1, "year": year, "from_year": 0, "ref": ref, "run": prev,
-                                    "prev_run": None, "progress_lines_matched": seen,
+                                    "prev_run": None, "progress_lines_matched": seen, "chain": [str(prev)],
                                     "note": "checked by stage 2 (first workflow version)"}, indent=1))
         print(f"stage 1's bundle verified by stage 2: year {year}, {seen} progress line(s) equal run 2's", flush=True)
         return year
@@ -132,8 +132,11 @@ def check_bundle(d, log, reftsv=None, from_year=None):
 
 def verify_out(d, log, stage, ref, run, prev, reftsv):
     old = d / "PROVENANCE.json"
+    chain = []
     if old.is_file():                                    # the incoming bundle's, still here: the stage restored it
-        prev_year = int(json.loads(old.read_text())["year"])
+        inc = json.loads(old.read_text())
+        prev_year = int(inc["year"])
+        chain = [str(x) for x in inc.get("chain", [inc["run"]])]
     elif stage == 1:
         prev_year = 0
     else:
@@ -144,7 +147,8 @@ def verify_out(d, log, stage, ref, run, prev, reftsv):
     (d / "SHA256SUMS").write_text("".join(f"{sha(d / f)}  {f}\n" for f in FILES))
     (d / "PROVENANCE.json").write_text(json.dumps({"stage": stage, "year": year, "from_year": prev_year,
                                                    "ref": ref, "run": run, "prev_run": prev or None,
-                                                   "progress_lines_matched": seen}, indent=1))
+                                                   "progress_lines_matched": seen,
+                                                   "chain": chain + [str(run)]}, indent=1))
     print(f"stage {stage} verified: year {year} (from {prev_year}), environments and planet as run 2's, "
           f"{seen} progress line(s) equal run 2's", flush=True)
 
@@ -152,14 +156,18 @@ def verify_out(d, log, stage, ref, run, prev, reftsv):
 WINDOWS = ((9000, 9500), (11000, 11500), (13500, 13829))   # the note's fixtures: the first checkpoint in each
 
 
-def fixtures(listing, out):
+def fixtures(listing, out, prov=None):
     """The chain's three benchmark fixtures, from a listing of its checkpoint artifacts (one "name<TAB>run id<TAB>
     artifact id" per line, names bench-ckpt-s<stage>-y<year>): the first checkpoint at or after each window's start,
     which must lie inside the window. Writes FIXTURES.json; fails if any is missing (Codex recheck of 055, finding 4)."""
+    # only this chain's runs, from the last checkpoint's PROVENANCE.json (Codex's second recheck of 055)
+    chain = set(json.loads(Path(prov).read_text())["chain"]) if prov else None
+    if chain is not None and not chain:
+        fail("the provenance names no runs")
     rows = []
     for l in Path(listing).read_text().splitlines():
         m = re.fullmatch(r"bench-ckpt-s(\d+)-y(\d+)\t(\d+)\t(\d+)", l.strip())
-        if m:
+        if m and (chain is None or m.group(3) in chain):
             rows.append((int(m.group(2)), int(m.group(1)), m.group(3), m.group(4)))
     rows.sort()
     chosen = []
@@ -177,7 +185,7 @@ if __name__ == "__main__":
     if a[1] == "verify-in":
         verify_in(Path(a[2]), int(a[3]), a[4], *a[5:7])
     elif a[1] == "fixtures":
-        fixtures(Path(a[2]), a[3])
+        fixtures(Path(a[2]), a[3], a[4] if len(a) > 4 else None)
     elif a[1] == "verify-out":
         verify_out(Path(a[2]), a[3], int(a[4]), a[5], a[6], a[7], a[8])
     else:

@@ -49,3 +49,12 @@ All four findings were reproduced and fixed. The manual start of stage 2 was hel
 4. **Fixtures: done for the inventory.** When a checkpoint reaches the stop year, the stage lists every bench checkpoint artifact in the repository and runs `bench_check.py fixtures`. That picks the first checkpoint at or after 9,000, 11,000 and 13,500, and each must fall inside its window (9,000–9,500, 11,000–11,500, 13,500–13,829). It writes `FIXTURES.json` as an artifact and fails if a window has none. Release publication of the three fixtures stays with the timing harness, before any timing.
 
 Against the previous `bench_check.py` (`3216115`), 4 of the 5 new tests fail. All 5 pass on the fixed one.
+
+## After Codex's second recheck (7f30549)
+
+**Stage 2:** Codex cleared it to start by hand once stage 1's checkpoint and completed job log are available and the log shows the actual checkout. The bootstrap checks both.
+
+**Fixtures from other chains: confirmed and fixed.** Each stage's PROVENANCE.json now carries `chain`, the run ids from stage 1 to itself. Stage 1's comes from the bootstrap; each later stage appends its own run to the incoming list. At the chain's end, `fixtures` takes the last PROVENANCE.json and accepts only artifacts from those runs. Tests:
+- the chain list grows stage by stage;
+- another chain's checkpoint in the 11,000 window is refused;
+- the same artifact is accepted when its run is in the chain.
