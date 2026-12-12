@@ -28,3 +28,22 @@ All four findings reproduced. The new tests (`tests/test_g4a_run.py::Recheck053`
 4. **The table lacked the middle fifths. Confirmed; fixed.** `docs/G4A_CHECK2_RESCORE_HISTORIES.tsv` now gives events and exposure for all five fifths in each history, as well as the incidence.
 
 **Re-run:** I re-extracted into a fresh folder with the identity checks and rescored with the manifest. `docs/G4A_CHECK2_RESCORE_RESULT.txt` is byte-identical to the previous output. The table changed only by its added columns. The result stands: PASS, R = 1.9699 (1.6173–2.4563).
+
+## After Codex's second recheck (12 December 2026)
+
+1. **The scored rows were not bound to the verified archive. Confirmed; fixed by removing the intermediate step.** Codex showed two problems. Rows in an extraction file could be changed under genuine digests. The extractor hashed one read of a file and parsed a second.
+   - **The fix:** `gates/g4a_rescore.py` now goes in one step from the release to the mark, and `gates/g4a_rescore_extract.py` is removed. For exactly the requested 50 main and 20 `nopop` histories, it reads each record once, checks those bytes against the manifest's size and sha256, and parses the same bytes. Each record must name its own planet, seed and arm and be completed. No other file is read, so an extra history cannot enter.
+   - **What remains outside it:** a forged release together with a matching forged manifest. The manifest comes from the gate-results branch, written by the gate's own report job. The re-score document says so.
+2. **Empty samples printed numbers. Confirmed; fixed.** With no measurable history, the script says so, with no incidence, fifths, ratio or interval. The whole-history comparison and the paired comparison are reported as not estimated when their samples are empty. No −inf interval is printed.
+
+**Tests:** `tests/test_g4a_run.py::Rescore053` builds synthetic gzip records with a real manifest. Its 8 tests cover:
+- a full roster;
+- a missing record;
+- an extra history, which is not read;
+- changed bytes;
+- a record whose contents contradict its name, or that is not completed;
+- an empty sample;
+- no matched pairs;
+- the full table.
+
+**The run on the release:** the one-step script reproduced `docs/G4A_CHECK2_RESCORE_RESULT.txt` and `docs/G4A_CHECK2_RESCORE_HISTORIES.tsv` byte for byte. PASS, R = 1.9699 (1.6173–2.4563).

@@ -1,8 +1,13 @@
-"""Usage: python -I gates/g4a_rescore.py <rows folder> <request json> <records.tsv> [<per-history table out>].
+"""Usage: python -I gates/g4a_rescore.py <release folder> <request json> <records.tsv> [<per-history table out>].
 G4a check 2 re-score, exactly as fixed in docs/G4A_CHECK2_RESCORE.md (Codex review 052 and its rechecks).
 
-Fail-closed (Codex review 053, finding 1): the rows folder must hold, once each, every main history and every nopop
-history the request names, each extracted by gates/g4a_rescore_extract.py from a manifest-checked record."""
+One step from the release to the mark (Codex's second recheck of review 053, finding 1): for exactly the main and nopop
+histories the request names, each record is read once; those bytes are checked against the manifest's size and
+sha256, and the same bytes are parsed. The record must name its own planet, seed and arm as its file name does, and
+be completed. No intermediate file is trusted. The scored rows follow gates/g4_report.py::invention_rho's filter:
+whole centuries, techniques it could invent > 0, a recorded and finite connected population."""
+import gzip
+import hashlib
 import json
 import math
 import sys
@@ -10,8 +15,15 @@ from pathlib import Path
 
 import numpy as np
 
-X, REQ = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
-MANIFEST = {l.split("\t")[0]: l.rstrip("\n").split("\t")[2] for l in Path(sys.argv[3]).read_text().splitlines() if l.strip()}
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from gates import g4_report as R  # noqa: E402
+
+SRC, REQ = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
+MANIFEST = {}
+for _l in Path(sys.argv[3]).read_text().splitlines():
+    if _l.strip():
+        _n, _size, _sha = _l.split("\t")
+        MANIFEST[_n] = (int(_size), _sha)
 TABLE = Path(sys.argv[4]) if len(sys.argv) > 4 else None
 
 
@@ -20,26 +32,43 @@ def _span(t):
     return range(int(a), int(b) + 1)
 
 
+def scored_rows(name, ident):
+    """(rows, missing, non-finite) of one record, read once and checked against the manifest from those bytes."""
+    if name not in MANIFEST:
+        sys.exit(f"not scored: {name} is not in the manifest")
+    f = SRC / name
+    if not f.is_file():
+        sys.exit(f"not scored: {name} is missing")
+    raw = f.read_bytes()
+    size, sha = MANIFEST[name]
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
+        sys.exit(f"not scored: {name} does not match the manifest")
+    r = json.loads(gzip.decompress(raw))
+    own = (r.get("arm") or "", int(r.get("world_seed", -1)), int(r.get("run_seed", -1)))
+    if own != ident or r.get("status") != "completed":
+        sys.exit(f"not scored: {name} records planet {own[1]} seed {own[2]} arm '{own[0]}', status {r.get('status')!r}")
+    inv = R._by_century(r)[0]
+    rows, missing, nonfinite = [], 0, 0
+    for row in R._rows(r):
+        if row[6] <= 0:
+            continue
+        if row[3] is None:
+            missing += 1
+            continue
+        x = float(row[3])
+        if not math.isfinite(x):
+            nonfinite += 1
+            continue
+        rows.append((row[0], row[1], x, 1 if row[8] >= 0.5 else 0, 1 if inv.get((row[1], row[0]), 0) > 0 else 0))
+    return np.array(rows, dtype=float).reshape(-1, 5), missing, nonfinite
+
+
+want = [("", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["seeds"])]
+want += [("nopop", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["arms"]["nopop"])]
 recs = {}
-for f in sorted(X.glob("*.npz")):
-    z = np.load(f, allow_pickle=False)
-    if "source_sha256" not in z.files:
-        sys.exit(f"not scored: {f.name} was not extracted from a manifest-checked record")
-    k = (str(z["arm"]), int(z["planet"]), int(z["seed"]))
-    src = f"run_w{k[1]}_s{k[2]}{'_' + k[0] if k[0] else ''}.json.gz"
-    if str(z["source"]) != src or MANIFEST.get(src) != str(z["source_sha256"]):
-        # the digest must be the manifest's for this history's record (Codex's recheck of review 053, finding 2)
-        sys.exit(f"not scored: {f.name} does not carry the manifest's digest of {src}")
-    if k in recs:
-        sys.exit(f"not scored: two extractions of {k}")
-    recs[k] = dict(rows=z["rows"], missing=int(z["missing"]), nonfinite=int(z["nonfinite"]))
-want = {("", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["seeds"])}
-want |= {("nopop", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["arms"]["nopop"])}
-if want - set(recs):
-    sys.exit(f"not scored: the roster is incomplete; missing {sorted(want - set(recs))}")
-extra = sorted(k for k in recs if k[0] in ("", "nopop") and k not in want)
-if extra:                                # the mark is for the requested roster only (recheck of 053, finding 1)
-    sys.exit(f"not scored: histories outside the request's roster: {extra}")
+for k in want:                           # exactly the requested roster: nothing else is read
+    rows, missing, nonfinite = scored_rows(f"run_w{k[1]}_s{k[2]}{'_' + k[0] if k[0] else ''}.json.gz", k)
+    recs[k] = dict(rows=rows, missing=missing, nonfinite=nonfinite)
 
 
 def shares(x):
@@ -196,8 +225,11 @@ if ci:                                   # none measurable: no diagnostic, and t
     print(f"exposure from tied blocks cut at a fifth's boundary (rows split only by a fractional boundary not counted): "
           f"bottom fifth median {np.median([c[0] for c in ci]):.4f}, largest {max(c[0] for c in ci):.4f}; "
           f"top fifth median {np.median([c[1] for c in ci]):.4f}, largest {max(c[1] for c in ci):.4f}")
-print(f"incidence (planet-weighted): top {num:.6f}, bottom {den:.6f}; R = {Rv:.4f}")
-print(f"bootstrap 95%: [{lo:.4f}, {hi:.4f}]; replicates finite {nfin}, infinite {ninf}, undefined {nund}")
+if H:                                    # an empty sample has no rate, not a rate of zero (second recheck of 053, 2)
+    print(f"incidence (planet-weighted): top {num:.6f}, bottom {den:.6f}; R = {Rv:.4f}")
+    print(f"bootstrap 95%: [{lo:.4f}, {hi:.4f}]; replicates finite {nfin}, infinite {ninf}, undefined {nund}")
+else:
+    print("no measurable history: no incidence, ratio or interval")
 cover = len(H) >= 25 and ext_hist >= 10
 verdict = ("INSUFFICIENT EVIDENCE" if not cover else ("PASS" if Rv >= 1.5 and lo > 1 else "FAIL"))
 print("VERDICT:", verdict)
@@ -213,7 +245,8 @@ for p in planets_m:
     print(f"planet {p}: {len(ks)} histories; incidence by fifth, histories equal: {np.round(w * 1e4, 2).tolist()} per "
           f"10,000; raw totals (pooled over rows): inventions {np.round(fv, 1).tolist()} in exposure "
           f"{np.round(fe).astype(int).tolist()}")
-print(f"all planets, planets equal: incidence by fifth {np.round(allw * 1e4, 2).tolist()} per 10,000")
+if planets_m:
+    print(f"all planets, planets equal: incidence by fifth {np.round(allw * 1e4, 2).tolist()} per 10,000")
 # T and B are 5 x (events in the extreme fifth) / (comparable rows) in each history, so compare the event totals,
 # allowing for floating-point accumulation (review 053, finding 2)
 cmp_ = [(0 if math.isclose(info[k]["Et"], info[k]["Eb"], rel_tol=1e-9, abs_tol=1e-12)
@@ -230,12 +263,17 @@ if TABLE:
                      f"{' '.join(f'{v:.4f}' for v in i['fifths_ev'])}\t{' '.join(f'{v:.1f}' for v in i['fifths_exp'])}\t"
                      f"{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}\n")
 Hw, _ = arm("", stratified=False)
-nw, dw = pooled(Hw); low, hiw, *_ = bootstrap(Hw)
-print(f"whole histories, no strata: R = {ratio(nw, dw):.4f}, 95% [{low:.4f}, {hiw:.4f}], {len(Hw)} measurable")
+if Hw:
+    nw, dw = pooled(Hw); low, hiw, *_ = bootstrap(Hw)
+    print(f"whole histories, no strata: R = {ratio(nw, dw):.4f}, 95% [{low:.4f}, {hiw:.4f}], {len(Hw)} measurable")
+else:
+    print("whole histories, no strata: no measurable history, not estimated")
 Hn, _ = arm("nopop")
 pairs = sorted(set(Hn) & set(H))
 Hm2 = {k: H[k] for k in pairs}; Hn2 = {k: Hn[k] for k in pairs}
-for lab, HH in (("main", Hm2), ("nopop", Hn2)):
+if not pairs:
+    print("paired main and nopop: no pair measurable in both arms, not estimated")
+for lab, HH in (("main", Hm2), ("nopop", Hn2)) if pairs else ():
     a, b = pooled(HH); l, h, *_ = bootstrap(HH)
     print(f"paired {lab} on {len(pairs)} pairs (by planet {dict((p, sum(1 for k in pairs if k[0] == p)) for p in sorted({p for p, _ in pairs}))}): "
           f"R = {ratio(a, b):.4f}, 95% [{l:.4f}, {h:.4f}]")

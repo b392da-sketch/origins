@@ -192,88 +192,36 @@ class Recheck051b(unittest.TestCase):
         self.assertIn("| FAIL |", self._row1(empty + ["| 2. Farming needs its conditions | FAIL | z |"]))
 
 
-class Review053(unittest.TestCase):
-    """Codex review 053, finding 1: the re-score scripts must refuse partial or stale inputs."""
+class Rescore053(unittest.TestCase):
+    """Codex review 053 and its rechecks: the re-score goes in one step from manifest-checked records to the mark,
+    for exactly the requested roster, and refuses anything else."""
 
     ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
 
     def _run(self, *args):
         import subprocess
         import sys
-        return subprocess.run([sys.executable, "-I", *map(str, args)], capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", self.ROOT / "gates" / "g4a_rescore.py", *map(str, args)],
+                              capture_output=True, text=True)
 
-    def test_the_scorer_refuses_an_incomplete_roster(self):
-        import json
-        import tempfile
-        import numpy as np
-        from pathlib import Path
-        d = Path(tempfile.mkdtemp())
-        rows = np.array([[100, b, float(b), 0, 1.0 if b > 15 else 0.0] for b in range(25)])
-        for s in range(1, 6):                          # 5 main histories, not the 50 the request names
-            np.savez(d / f"run_w1_s{s}.npz", rows=rows, planet=1, seed=s, arm="", missing=0, nonfinite=0,
-                     source=f"run_w1_s{s}.json.gz", source_sha256="0" * 64)
-        req = d / "req.json"
-        req.write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
-        man = d / "records.tsv"
-        man.write_text("".join(f"run_w1_s{s}.json.gz\t1\t{'0' * 64}\n" for s in range(1, 6)))
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, man)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("roster is incomplete", p.stderr)
-        self.assertNotIn("PASS", p.stdout)
+    @staticmethod
+    def _record(p, s, arm, bottom, top, n=100, status="completed", ident=None):
+        """A record with one comparable stratum of n bands in year 100: `bottom` inventions in the lowest fifth of
+        connected people, `top` in the highest."""
+        own = ident or (p, s, arm)
+        census, counts = [], []
+        for b in range(n):
+            census.append([100, b, 0, float(b), 0, 0.0, 3, 0, 0.0, True])
+            if b < bottom or b >= n - top:
+                counts.append([100, b, 1, 0])
+        return {"world_seed": own[0], "run_seed": own[1], "arm": own[2], "status": status, "end_year": 10_000,
+                "census": census, "census_counts": counts}
 
-    def test_the_scorer_refuses_an_extraction_without_its_source(self):
-        import json
-        import tempfile
-        import numpy as np
-        from pathlib import Path
-        d = Path(tempfile.mkdtemp())
-        np.savez(d / "run_w1_s1.npz", rows=np.zeros((0, 5)), planet=1, seed=1, arm="", missing=0, nonfinite=0)
-        req = d / "req.json"
-        req.write_text(json.dumps({"planets": "1", "seeds": "1", "arms": {"nopop": "1"}}))
-        man = d / "records.tsv"
-        man.write_text(f"run_w1_s1.json.gz\t1\t{'0' * 64}\n")
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, man)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("manifest-checked", p.stderr)
-
-    def test_the_extractor_checks_the_manifest_and_refuses_a_used_folder(self):
+    def _release(self, make, extra=()):
         import gzip
         import hashlib
         import json
         import tempfile
-        from pathlib import Path
-        src, out = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
-        b = gzip.compress(json.dumps({"census": [], "census_counts": [], "end_year": 100}).encode())
-        (src / "run_w1_s1.json.gz").write_bytes(b)
-        man = src / "records.tsv"
-        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{'0' * 64}\n")          # a wrong digest
-        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("does not match the manifest", p.stderr)
-        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
-        (out / "stale.npz").write_bytes(b"x")                                 # a folder already used
-        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("not empty", p.stderr)
-
-
-
-class Recheck053(unittest.TestCase):
-    """Codex's recheck of review 053: the scorer's roster, digests and empty case; the extractor's record identity."""
-
-    ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
-
-    def _run(self, *args):
-        import subprocess
-        import sys
-        return subprocess.run([sys.executable, "-I", *map(str, args)], capture_output=True, text=True)
-
-    def _roster(self, rows_of, extra=(), digest=lambda name: __import__("hashlib").sha256(name.encode()).hexdigest()):
-        """The 50 main and 20 nopop histories of a small request, each with rows_of(arm, planet, seed), and a
-        manifest whose digests the extractions carry."""
-        import json
-        import tempfile
-        import numpy as np
         from pathlib import Path
         d = Path(tempfile.mkdtemp())
         keys = [("", p, s) for p in range(1, 6) for s in range(1, 11)] + \
@@ -281,67 +229,72 @@ class Recheck053(unittest.TestCase):
         man = []
         for a, p, s in keys:
             name = f"run_w{p}_s{s}{'_' + a if a else ''}.json.gz"
-            man.append(f"{name}\t1\t{digest(name)}\n")
-            np.savez(d / (name[:-8] + ".npz"), rows=rows_of(a, p, s), planet=p, seed=s, arm=a, missing=0,
-                     nonfinite=0, source=name, source_sha256=digest(name))
-        req = d / "req.json"
-        req.write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
-        mf = d / "records.tsv"
-        mf.write_text("".join(man))
-        return d, req, mf
+            b = gzip.compress(json.dumps(make(a, p, s)).encode())
+            (d / name).write_bytes(b)
+            man.append(f"{name}\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
+        (d / "records.tsv").write_text("".join(man))
+        (d / "req.json").write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
+        return d
 
-    @staticmethod
-    def _stratum(bottom, top):
-        """One comparable stratum of 100 rows: `bottom` inventions in the lowest fifth, `top` in the highest."""
-        import numpy as np
-        y = np.zeros(100)
-        y[:bottom] = 1
-        y[99 - top + 1:] = 1 if top else 0
-        return np.column_stack([np.full(100, 100.0), np.arange(100.0), np.arange(100.0), np.zeros(100), y])
+    def test_a_full_roster_is_scored(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2))
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertIn("VERDICT: PASS", r.stdout, r.stderr)
+        self.assertIn("R = 2.0000", r.stdout)
 
-    def test_1_an_extra_history_is_refused(self):
-        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
-        self.assertIn("VERDICT: PASS", self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf).stdout)
-        d, req, mf = self._roster(lambda a, p, s: self._stratum(20, 0) if s == 11 else self._stratum(1, 2),
-                                  extra=[("", 1, 11)])
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
-        self.assertNotEqual(p.returncode, 0)                  # (FAIL at R = 1.4595 before)
-        self.assertIn("outside the request's roster", p.stderr)
+    def test_an_incomplete_roster_is_refused(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2))
+        (d / "run_w5_s10.json.gz").unlink()
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("run_w5_s10.json.gz is missing", r.stderr)
 
-    def test_2_a_digest_must_be_the_manifests(self):
-        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
-        mf.write_text(mf.read_text().replace("run_w1_s1.json.gz\t1\t", "run_w1_s1.json.gz\t1\tX", 1))
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
-        self.assertNotEqual(p.returncode, 0)                  # (64 zeros were enough before)
-        self.assertIn("manifest's digest", p.stderr)
+    def test_an_extra_history_does_not_enter(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 20, 0) if s == 11 else self._record(p, s, a, 1, 2),
+                          extra=[("", 1, 11)])
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertIn("VERDICT: PASS", r.stdout)               # (FAIL at R = 1.4595 before)
+        self.assertIn("main histories in roster: 50", r.stdout)
 
-    def test_2_the_extractor_checks_the_record_itself(self):
-        import gzip
-        import hashlib
-        import json
-        import tempfile
-        from pathlib import Path
-        src, out = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp()) / "rows"
-        b = gzip.compress(json.dumps({"world_seed": 2, "run_seed": 7, "arm": "nopop", "status": "running",
-                                      "census": [], "census_counts": [], "end_year": 100}).encode())
-        (src / "run_w1_s1.json.gz").write_bytes(b)
-        man = src / "records.tsv"
-        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
-        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
-        self.assertNotEqual(p.returncode, 0)                  # (emitted as planet 1 seed 1 main before)
-        self.assertIn("records planet 2 seed 7", p.stderr)
+    def test_changed_bytes_are_refused(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2))
+        f = d / "run_w1_s1.json.gz"
+        b = bytearray(f.read_bytes())
+        b[-9] ^= 1
+        f.write_bytes(bytes(b))
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not match the manifest", r.stderr)
 
-    def test_3_no_measurable_history_is_insufficient_evidence(self):
-        import numpy as np
-        d, req, mf = self._roster(lambda a, p, s: np.zeros((0, 5)))
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
-        self.assertEqual(p.returncode, 0, p.stderr)           # (ValueError before)
-        self.assertIn("VERDICT: INSUFFICIENT EVIDENCE", p.stdout)
+    def test_a_record_must_be_what_its_name_says(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2, ident=(2, 7, "nopop"))
+                          if (a, p, s) == ("", 1, 1) else self._record(p, s, a, 1, 2))
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("records planet 2 seed 7", r.stderr)
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2, status="running"))
+        self.assertNotEqual(self._run(d, d / "req.json", d / "records.tsv").returncode, 0)
 
-    def test_4_the_table_holds_every_fifth(self):
-        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
-        t = d / "t.tsv"
-        self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf, t)
-        head, first = t.read_text().splitlines()[:2]
+    def test_an_empty_sample_prints_no_numbers(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 0, 0, n=0))
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("VERDICT: INSUFFICIENT EVIDENCE", r.stdout)
+        self.assertIn("no measurable history: no incidence", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
+        self.assertNotIn("incidence by fifth [", r.stdout)
+
+    def test_no_pairs_prints_no_paired_interval(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 0, 0, n=0) if a == "nopop"
+                          else self._record(p, s, a, 1, 2))
+        r = self._run(d, d / "req.json", d / "records.tsv")
+        self.assertIn("VERDICT: PASS", r.stdout)
+        self.assertIn("no pair measurable in both arms", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
+
+    def test_the_table_holds_every_fifth(self):
+        d = self._release(lambda a, p, s: self._record(p, s, a, 1, 2))
+        self._run(d, d / "req.json", d / "records.tsv", d / "t.tsv")
+        head, first = (d / "t.tsv").read_text().splitlines()[:2]
         self.assertIn("events by fifth (1..5)", head)
         self.assertEqual(first.split("\t")[6], "1.0000 0.0000 0.0000 0.0000 2.0000")
