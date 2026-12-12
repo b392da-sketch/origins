@@ -9,11 +9,12 @@ name: bench
 # this workflow's own commit in ctl/, for the checks (gates/bench_check.py) and the reference values of run 2. Each
 # stage checks the incoming bundle (its files, SHA256SUMS, and PROVENANCE.json naming the previous stage at the same
 # commit) before running, and checks its own checkpoint against run 2 (environments, planet, every 500-year progress
-# line) before uploading it or starting the next stage. Stages are started on the tag `chain_tag`, so later edits
-# to this file on main do not change a running chain.
+# line) before uploading it or starting the next stage. Stages are started on the branch `chain_tag` (wip-bench-chain:
+# a branch nothing else is pushed to while the chain runs), so later edits to this file on main do not change a
+# running chain.
 #
-# Start:     git tag bench-wf-N <commit of this file> && git push origin bench-wf-N
-#            gh workflow run bench.yml --ref bench-wf-N -f ref=<simulation commit SHA> -f chain_tag=bench-wf-N
+# Start:     git push origin <commit of this file>:refs/heads/wip-bench-chain
+#            gh workflow run bench.yml --ref wip-bench-chain -f ref=<simulation commit SHA>
 # Continue by hand after a failure: the same, adding -f prev_run=<last good run> -f stage=<its stage + 1>.
 # Do not start a second chain while one runs: the concurrency group keeps one run going and one waiting.
 
@@ -33,8 +34,8 @@ on:
         description: "Stop starting stages once a checkpoint reaches this year"
         default: "13500"
       chain_tag:
-        description: "Tag of this workflow's commit, on which the next stage is started"
-        default: "bench-wf-2"
+        description: "Branch holding this workflow's commit, on which the next stage is started"
+        default: "wip-bench-chain"
 
 permissions:
   contents: read

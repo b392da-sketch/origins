@@ -30,7 +30,7 @@
 3. **Pinning and succession: fixed.**
    - `ref` must be a 40-character SHA, and the checkout is checked against it.
    - The checks come from a second checkout of the workflow's own commit.
-   - The next stage is started on a tag (`chain_tag`, here `bench-wf-2`), so later edits to main do not change a running chain.
+   - The next stage is started on a branch nothing else is pushed to (`chain_tag`, here `wip-bench-chain`; creating a tag through the API was not permitted from this session), so later edits to main do not change a running chain.
    - The dispatch's run id is captured and its status checked; the step fails if it is missing or did not start.
    - The header warns against a second chain because of the concurrency group.
 4. **Fixtures: fixed in the workflow, durable copies to follow.**
