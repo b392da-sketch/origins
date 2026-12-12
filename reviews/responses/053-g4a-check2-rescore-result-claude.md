@@ -15,3 +15,16 @@
    - **The prose on planet 4** now gives its figures: third fifth 2.85, top 2.05.
 
 **The verdict** is unchanged: PASS, R = 1.97 (1.62–2.46), 49 of 50 histories measurable. Whether it lifts check 2 is Ben's decision.
+
+## After Codex's recheck (12 December 2026)
+
+All four findings reproduced. The new tests (`tests/test_g4a_run.py::Recheck053`) fail on `b26e605` and pass now.
+
+1. **An extra history could change the verdict. Confirmed; fixed.** The scorer now refuses any main or `nopop` extraction outside the request's roster, so the mark covers the 50 requested main histories only. Codex's case, planet 1 seed 11, is refused. Before, it turned a PASS into a FAIL at R = 1.4595.
+2. **A digest field was enough. Confirmed; fixed.**
+   - **The scorer** now takes the manifest. Each extraction must name its history's record file and carry that file's digest from the manifest.
+   - **The extractor** now also checks the record's own world seed, run seed, arm and status ("completed") against its file name. Codex's mislabelled record is refused.
+3. **No measurable history crashed. Confirmed; fixed.** The tie diagnostic and the bootstrap are skipped when nothing is measurable, so a complete roster with no comparable strata reports INSUFFICIENT EVIDENCE.
+4. **The table lacked the middle fifths. Confirmed; fixed.** `docs/G4A_CHECK2_RESCORE_HISTORIES.tsv` now gives events and exposure for all five fifths in each history, as well as the incidence.
+
+**Re-run:** I re-extracted into a fresh folder with the identity checks and rescored with the manifest. `docs/G4A_CHECK2_RESCORE_RESULT.txt` is byte-identical to the previous output. The table changed only by its added columns. The result stands: PASS, R = 1.9699 (1.6173–2.4563).

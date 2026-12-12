@@ -1,4 +1,5 @@
 """Usage: python -I gates/g4a_rescore_extract.py <release folder> <records.tsv> <new rows folder>.
+(Each record must also name its own planet, seed and arm as its file name does, and be completed.)
 
 Extract the scored rows of check 2 from each released record: (year, band, connected people, farming, invention).
 The filter is gates/g4_report.py::invention_rho's: whole centuries (_rows), techniques it could invent > 0, a recorded
@@ -46,6 +47,11 @@ def main(src, manifest, out):
             continue
         raw = (src / name).read_bytes()
         r = json.loads(gzip.decompress(raw))
+        ident = (int(r.get("world_seed", -1)), int(r.get("run_seed", -1)), r.get("arm") or "")
+        if ident != (int(m.group(1)), int(m.group(2)), m.group(3) or "") or r.get("status") != "completed":
+            # the record's own identity and completion, not only its file name (Codex's recheck of review 053, 2)
+            sys.exit(f"not extracted: {name} records planet {ident[0]} seed {ident[1]} arm '{ident[2]}', "
+                     f"status {r.get('status')!r}")
         inv = R._by_century(r)[0]
         rows, nonfinite, missing = [], 0, 0
         for row in R._rows(r):

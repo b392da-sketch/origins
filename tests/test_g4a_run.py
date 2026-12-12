@@ -214,7 +214,9 @@ class Review053(unittest.TestCase):
                      source=f"run_w1_s{s}.json.gz", source_sha256="0" * 64)
         req = d / "req.json"
         req.write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req)
+        man = d / "records.tsv"
+        man.write_text("".join(f"run_w1_s{s}.json.gz\t1\t{'0' * 64}\n" for s in range(1, 6)))
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, man)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("roster is incomplete", p.stderr)
         self.assertNotIn("PASS", p.stdout)
@@ -228,7 +230,9 @@ class Review053(unittest.TestCase):
         np.savez(d / "run_w1_s1.npz", rows=np.zeros((0, 5)), planet=1, seed=1, arm="", missing=0, nonfinite=0)
         req = d / "req.json"
         req.write_text(json.dumps({"planets": "1", "seeds": "1", "arms": {"nopop": "1"}}))
-        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req)
+        man = d / "records.tsv"
+        man.write_text(f"run_w1_s1.json.gz\t1\t{'0' * 64}\n")
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, man)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("manifest-checked", p.stderr)
 
@@ -251,3 +255,93 @@ class Review053(unittest.TestCase):
         p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("not empty", p.stderr)
+
+
+
+class Recheck053(unittest.TestCase):
+    """Codex's recheck of review 053: the scorer's roster, digests and empty case; the extractor's record identity."""
+
+    ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
+
+    def _run(self, *args):
+        import subprocess
+        import sys
+        return subprocess.run([sys.executable, "-I", *map(str, args)], capture_output=True, text=True)
+
+    def _roster(self, rows_of, extra=(), digest=lambda name: __import__("hashlib").sha256(name.encode()).hexdigest()):
+        """The 50 main and 20 nopop histories of a small request, each with rows_of(arm, planet, seed), and a
+        manifest whose digests the extractions carry."""
+        import json
+        import tempfile
+        import numpy as np
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp())
+        keys = [("", p, s) for p in range(1, 6) for s in range(1, 11)] + \
+               [("nopop", p, s) for p in range(1, 6) for s in range(1, 5)] + list(extra)
+        man = []
+        for a, p, s in keys:
+            name = f"run_w{p}_s{s}{'_' + a if a else ''}.json.gz"
+            man.append(f"{name}\t1\t{digest(name)}\n")
+            np.savez(d / (name[:-8] + ".npz"), rows=rows_of(a, p, s), planet=p, seed=s, arm=a, missing=0,
+                     nonfinite=0, source=name, source_sha256=digest(name))
+        req = d / "req.json"
+        req.write_text(json.dumps({"planets": "1-5", "seeds": "1-10", "arms": {"nopop": "1-4"}}))
+        mf = d / "records.tsv"
+        mf.write_text("".join(man))
+        return d, req, mf
+
+    @staticmethod
+    def _stratum(bottom, top):
+        """One comparable stratum of 100 rows: `bottom` inventions in the lowest fifth, `top` in the highest."""
+        import numpy as np
+        y = np.zeros(100)
+        y[:bottom] = 1
+        y[99 - top + 1:] = 1 if top else 0
+        return np.column_stack([np.full(100, 100.0), np.arange(100.0), np.arange(100.0), np.zeros(100), y])
+
+    def test_1_an_extra_history_is_refused(self):
+        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
+        self.assertIn("VERDICT: PASS", self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf).stdout)
+        d, req, mf = self._roster(lambda a, p, s: self._stratum(20, 0) if s == 11 else self._stratum(1, 2),
+                                  extra=[("", 1, 11)])
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
+        self.assertNotEqual(p.returncode, 0)                  # (FAIL at R = 1.4595 before)
+        self.assertIn("outside the request's roster", p.stderr)
+
+    def test_2_a_digest_must_be_the_manifests(self):
+        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
+        mf.write_text(mf.read_text().replace("run_w1_s1.json.gz\t1\t", "run_w1_s1.json.gz\t1\tX", 1))
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
+        self.assertNotEqual(p.returncode, 0)                  # (64 zeros were enough before)
+        self.assertIn("manifest's digest", p.stderr)
+
+    def test_2_the_extractor_checks_the_record_itself(self):
+        import gzip
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        src, out = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp()) / "rows"
+        b = gzip.compress(json.dumps({"world_seed": 2, "run_seed": 7, "arm": "nopop", "status": "running",
+                                      "census": [], "census_counts": [], "end_year": 100}).encode())
+        (src / "run_w1_s1.json.gz").write_bytes(b)
+        man = src / "records.tsv"
+        man.write_text(f"run_w1_s1.json.gz\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
+        p = self._run(self.ROOT / "gates" / "g4a_rescore_extract.py", src, man, out)
+        self.assertNotEqual(p.returncode, 0)                  # (emitted as planet 1 seed 1 main before)
+        self.assertIn("records planet 2 seed 7", p.stderr)
+
+    def test_3_no_measurable_history_is_insufficient_evidence(self):
+        import numpy as np
+        d, req, mf = self._roster(lambda a, p, s: np.zeros((0, 5)))
+        p = self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf)
+        self.assertEqual(p.returncode, 0, p.stderr)           # (ValueError before)
+        self.assertIn("VERDICT: INSUFFICIENT EVIDENCE", p.stdout)
+
+    def test_4_the_table_holds_every_fifth(self):
+        d, req, mf = self._roster(lambda a, p, s: self._stratum(1, 2))
+        t = d / "t.tsv"
+        self._run(self.ROOT / "gates" / "g4a_rescore.py", d, req, mf, t)
+        head, first = t.read_text().splitlines()[:2]
+        self.assertIn("events by fifth (1..5)", head)
+        self.assertEqual(first.split("\t")[6], "1.0000 0.0000 0.0000 0.0000 2.0000")

@@ -1,4 +1,4 @@
-"""Usage: python -I gates/g4a_rescore.py <rows folder> <request json> [<per-history table out>].
+"""Usage: python -I gates/g4a_rescore.py <rows folder> <request json> <records.tsv> [<per-history table out>].
 G4a check 2 re-score, exactly as fixed in docs/G4A_CHECK2_RESCORE.md (Codex review 052 and its rechecks).
 
 Fail-closed (Codex review 053, finding 1): the rows folder must hold, once each, every main history and every nopop
@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 X, REQ = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
-TABLE = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+MANIFEST = {l.split("\t")[0]: l.rstrip("\n").split("\t")[2] for l in Path(sys.argv[3]).read_text().splitlines() if l.strip()}
+TABLE = Path(sys.argv[4]) if len(sys.argv) > 4 else None
 
 
 def _span(t):
@@ -25,6 +26,10 @@ for f in sorted(X.glob("*.npz")):
     if "source_sha256" not in z.files:
         sys.exit(f"not scored: {f.name} was not extracted from a manifest-checked record")
     k = (str(z["arm"]), int(z["planet"]), int(z["seed"]))
+    src = f"run_w{k[1]}_s{k[2]}{'_' + k[0] if k[0] else ''}.json.gz"
+    if str(z["source"]) != src or MANIFEST.get(src) != str(z["source_sha256"]):
+        # the digest must be the manifest's for this history's record (Codex's recheck of review 053, finding 2)
+        sys.exit(f"not scored: {f.name} does not carry the manifest's digest of {src}")
     if k in recs:
         sys.exit(f"not scored: two extractions of {k}")
     recs[k] = dict(rows=z["rows"], missing=int(z["missing"]), nonfinite=int(z["nonfinite"]))
@@ -32,6 +37,9 @@ want = {("", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["seeds"])}
 want |= {("nopop", p, s) for p in _span(REQ["planets"]) for s in _span(REQ["arms"]["nopop"])}
 if want - set(recs):
     sys.exit(f"not scored: the roster is incomplete; missing {sorted(want - set(recs))}")
+extra = sorted(k for k in recs if k[0] in ("", "nopop") and k not in want)
+if extra:                                # the mark is for the requested roster only (recheck of 053, finding 1)
+    sys.exit(f"not scored: histories outside the request's roster: {extra}")
 
 
 def shares(x):
@@ -173,7 +181,7 @@ main_keys = sorted((p, s) for a, p, s in recs if a == "")
 H, info = arm("")
 num, den = pooled(H)
 Rv = ratio(num, den)
-lo, hi, nfin, ninf, nund = bootstrap(H)
+lo, hi, nfin, ninf, nund = bootstrap(H) if H else (float("nan"), float("nan"), 0, 0, 0)
 ext_hist = sum(1 for k in info if info[k]["ext_events"] > 0)
 print(f"main histories in roster: {len(main_keys)}; measurable: {len(H)} "
       f"(by planet: {dict((p, sum(1 for k in H if k[0] == p)) for p in sorted({p for p, _ in main_keys}))})")
@@ -184,9 +192,10 @@ print(f"comparable strata {sum(i['strata'] for i in info.values())}, rows {sum(i
       f"inventions {sum(i['inv'] for i in info.values())}; left out: rows {sum(i['left_rows'] for i in info.values())}, "
       f"inventions {sum(i['left_inv'] for i in info.values())}")
 ci = [info[k]["cut"] for k in H]
-print(f"exposure from tied blocks cut at a fifth's boundary (rows split only by a fractional boundary not counted): "
-      f"bottom fifth median {np.median([c[0] for c in ci]):.4f}, largest {max(c[0] for c in ci):.4f}; "
-      f"top fifth median {np.median([c[1] for c in ci]):.4f}, largest {max(c[1] for c in ci):.4f}")
+if ci:                                   # none measurable: no diagnostic, and the verdict below (recheck of 053, 3)
+    print(f"exposure from tied blocks cut at a fifth's boundary (rows split only by a fractional boundary not counted): "
+          f"bottom fifth median {np.median([c[0] for c in ci]):.4f}, largest {max(c[0] for c in ci):.4f}; "
+          f"top fifth median {np.median([c[1] for c in ci]):.4f}, largest {max(c[1] for c in ci):.4f}")
 print(f"incidence (planet-weighted): top {num:.6f}, bottom {den:.6f}; R = {Rv:.4f}")
 print(f"bootstrap 95%: [{lo:.4f}, {hi:.4f}]; replicates finite {nfin}, infinite {ninf}, undefined {nund}")
 cover = len(H) >= 25 and ext_hist >= 10
@@ -214,11 +223,12 @@ print(f"histories whose top exceeds their bottom: {cmp_.count(1)} of {len(H)} (e
 if TABLE:
     with TABLE.open("w") as fh:
         fh.write("planet\tseed\tcomparable strata\tcomparable rows\tinventions\trows left out\t"
-                 "bottom-fifth events\ttop-fifth events\tincidence by fifth per 10,000 (1..5)\n")
+                 "events by fifth (1..5)\texposure by fifth (1..5)\tincidence by fifth per 10,000 (1..5)\n")
         for k in sorted(info):
             i = info[k]
-            fh.write(f"{k[0]}\t{k[1]}\t{i['strata']}\t{i['rows']}\t{i['inv']}\t{i['left_rows']}\t{i['Eb']:.3f}\t"
-                     f"{i['Et']:.3f}\t{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}\n")
+            fh.write(f"{k[0]}\t{k[1]}\t{i['strata']}\t{i['rows']}\t{i['inv']}\t{i['left_rows']}\t"
+                     f"{' '.join(f'{v:.4f}' for v in i['fifths_ev'])}\t{' '.join(f'{v:.1f}' for v in i['fifths_exp'])}\t"
+                     f"{' '.join(f'{v * 1e4:.2f}' for v in i['fifths'])}\n")
 Hw, _ = arm("", stratified=False)
 nw, dw = pooled(Hw); low, hiw, *_ = bootstrap(Hw)
 print(f"whole histories, no strata: R = {ratio(nw, dw):.4f}, 95% [{low:.4f}, {hiw:.4f}], {len(Hw)} measurable")

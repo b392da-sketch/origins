@@ -73,7 +73,7 @@ The published report and its marks stand, and check 2 is recorded as failed. The
 ## Result (computed once, 12 December 2026)
 
 - **Computation:** run once on the 100 released records, each matched to `records.tsv` by sha256, after Codex closed review 052. Codex reproduced it independently in review 053.
-  - **The scripts:** `gates/g4a_rescore_extract.py` checks the manifest and extracts into a new folder. `gates/g4a_rescore.py` refuses an incomplete roster. Both are now fail-closed, after review 053.
+  - **The scripts:** `gates/g4a_rescore_extract.py` checks the manifest, each record's own identity and completion, and extracts into a new folder. `gates/g4a_rescore.py` takes the manifest and accepts exactly the requested roster. Both are fail-closed, after review 053 and its recheck.
   - **The output:** in `docs/G4A_CHECK2_RESCORE_RESULT.txt`, regenerated from a fresh extraction. Per-history figures are in `docs/G4A_CHECK2_RESCORE_HISTORIES.tsv`.
   - **The verdict:** unchanged by any of these fixes.
 - **Coverage:**
