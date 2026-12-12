@@ -1614,3 +1614,7 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **The measure:** fixed and reviewed before computing (reviews 052 and 053), then computed once on the verified release.
 - **The result:** PASS, R = 1.97 (95% interval 1.62–2.46). With the population term off, the same comparison gives 0.65 on matched pairs.
 - **Ben's decision:** check 2 is lifted from the carried-forward list. The published FAIL stays on record.
+
+**Scale design note drafted (12 December 2026),** in `docs/SCALE_DESIGN_NOTE.md`.
+- **Literature for the followed sample:** checked and recorded there: Bryant et al. 2024, Murphy 2004, Calderón-Bernal et al. 2025/2026, Hammel et al. 1979, Parry & Evans 2008 and Caswell 2019.
+- **ChatGPT's independent check:** posted to "Origins — Research questions" on 12 December 2026. The comparison follows when it comes in.
