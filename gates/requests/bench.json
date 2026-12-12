@@ -1,0 +1,1 @@
+{"gate": "g4", "label": "bench", "planets": "4", "seeds": "9", "per_job": 1, "note": "The scale benchmark's checkpoints (docs/SCALE_DESIGN_NOTE.md, section 2, approved by Ben on 12 December 2026): planet 4 seed 9 of G4a run 2 replayed with the gate's settings by .github/workflows/bench.yml, which keeps every stage's checkpoint."}

@@ -1624,3 +1624,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Correction:** the draft read the late rise in time per year as an effect of history length. The stage rates are too irregular (62.6–91.2 s) to show that, so the benchmark now measures it directly on two checkpoints with comparable living worlds.
 - **Correction:** the profile's trade and partnership shares are nested, not additive.
 - **Unexpected-behaviour log:** nothing new; these are findings about the note, not the world.
+
+**Scale note approved (Ben, 12 December 2026):** target and order as proposed; followed sample option C (two-stage). Step 1, the benchmark checkpoints, starts: planet 4 seed 9 replayed on the gate's simulation code (unchanged since `cf83d2f`), keeping checkpoints near years 9,000, 11,000 and 13,500.

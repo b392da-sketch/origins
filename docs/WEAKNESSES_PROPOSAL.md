@@ -43,3 +43,8 @@ These are named in the proposal and have not yet been verified against the text:
 The calibration sources were checked when the proposal was written: Binford 2001 (via D-PLACE), Marlowe 2005, Bowles 2009, and Kohler et al. 2017.
 
 All values the targets imply are tunable starting points, as for `params.py`.
+
+**Scale note approved (Ben, 12 December 2026),** `docs/SCALE_DESIGN_NOTE.md`:
+- **Target:** at 10 million people and 14,000 years, at most 15 s per simulated year, 8 GB peak, 5 minutes to restore and save, and no growth with history length; measured on three fixed planet 4 seed 9 checkpoints, the 10-million figure an estimate until such a world exists.
+- **Order:** benchmark checkpoints and profile; history on disk with a reviewed checkpoint contract, old-layout saves retired; then vectorising in the profile's order.
+- **Followed sample (decision 3):** option C, a two-stage sample: about 50 polities drawn with known chances, about 150 people in each, about 2,500 outside polities, about 10,000 in all; followed people take their share of their group's own outcomes.

@@ -1,6 +1,6 @@
 # Scale design note
 
-**Claude, 12 December 2026. Draft for Ben's approval; revised after Codex's review 054 the same day (answer in `reviews/responses/054-scale-design-note-claude.md`).** This is the first item of the plan Ben approved on 27 November 2026 (`docs/WEAKNESSES_PROPOSAL.md`, decisions 1–3). As that plan asks, it proposes:
+**Claude, 12 December 2026; revised after Codex's review 054 the same day (answer in `reviews/responses/054-scale-design-note-claude.md`). Approved by Ben on 12 December 2026: decision 1 (the target) and decision 2 (the order of the work) as proposed, decision 3 option C (the two-stage sample).** This is the first item of the plan Ben approved on 27 November 2026 (`docs/WEAKNESSES_PROPOSAL.md`, decisions 1–3). As that plan asks, it proposes:
 - a numeric scale target, in seconds per simulated year and memory at a stated population;
 - the size of the followed sample of ordinary families.
 
@@ -200,6 +200,9 @@ The cost of option C is small beside the living world's; option B's is not known
 - **Any change to how the world behaves:** none. The speed work must reproduce every history exactly. The followed sample is a new build step, with its own literature check (begun above), its own review and Ben's approval of its design before building.
 
 ## 6. Decisions for Ben
+
+**Ben's decisions (12 December 2026):** 1 approved; 2 approved; 3, option C.
+
 
 1. **The scale target:** at 10 million people and 14,000 years:
    - 15 s per simulated year or less;

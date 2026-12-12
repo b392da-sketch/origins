@@ -1,0 +1,106 @@
+name: bench
+
+# The scale benchmark's checkpoints (docs/SCALE_DESIGN_NOTE.md, section 2; Ben approved the note on 12 December 2026).
+# Replays planet 4 seed 9 exactly as G4a run 2 did (gates/requests/bench.json, the same gate code and settings), one
+# 4.5-hour stage per run, and keeps every stage's checkpoint as an artifact (the gate deletes them). Each run starts
+# the next until a checkpoint reaches stop_year. Every stage checks out the same commit (ref), so changes to main
+# during the chain cannot enter the replay. Start the first stage with:
+#   gh workflow run bench.yml -f ref=<commit sha>
+# A stage that fails stops the chain; continue it by hand by naming the last good run in prev_run and its stage.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit to run (the same for every stage)"
+        required: true
+      prev_run:
+        description: "Run holding the previous stage's checkpoint (empty for the first stage)"
+        default: ""
+      stage:
+        description: "This stage's number"
+        default: "1"
+      stop_year:
+        description: "Stop starting stages once a checkpoint reaches this year"
+        default: "13500"
+
+permissions:
+  contents: read
+  actions: write                # to download the previous checkpoint and start the next stage
+
+env:
+  ORIGINS_MEM_TRACE: "1"
+  NPY_ENABLE_CPU_FEATURES: "X86_V3"   # the gate's pinned arithmetic (.github/workflows/gate.yml)
+  OPENBLAS_CORETYPE: "Haswell"
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+
+concurrency:
+  group: bench-chain              # one stage at a time
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    name: bench stage ${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-gate.txt
+      - uses: actions/download-artifact@v4
+        if: inputs.prev_run != ''
+        with:
+          pattern: bench-ckpt-s*
+          path: /tmp/ckpt
+          merge-multiple: true
+          run-id: ${{ inputs.prev_run }}
+          github-token: ${{ github.token }}
+      - name: run the stage
+        run: |
+          ls -la /tmp/ckpt 2>/dev/null || echo "no checkpoint: the first stage"
+          if [ -n "${{ inputs.prev_run }}" ] && [ ! -f /tmp/ckpt/w4_s9.zip ]; then
+            echo "run ${{ inputs.prev_run }} holds no checkpoint w4_s9.zip"; exit 1
+          fi
+          mkdir -p /tmp/ckpt
+          CKPT=/tmp/ckpt gates/run_job.sh gates/requests/bench.json run "4:9"
+          cat log_4:9.txt
+      - id: year
+        name: the checkpoint's year
+        run: |
+          if [ -f /tmp/ckpt/w4_s9.json ]; then
+            Y=$(python3 -c "import json;print(json.load(open('/tmp/ckpt/w4_s9.json'))['year'])")
+            echo "year=$Y" >> "$GITHUB_OUTPUT"
+            ( cd /tmp/ckpt && sha256sum w4_s9.zip w4_s9.json w4_s9.planet* 2>/dev/null ) | tee /tmp/ckpt/SHA256SUMS
+            echo "checkpoint at year $Y"
+          else
+            echo "year=done" >> "$GITHUB_OUTPUT"; echo "no checkpoint left: the history finished"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.year.outputs.year != 'done'
+        with:
+          name: bench-ckpt-s${{ inputs.stage }}-y${{ steps.year.outputs.year }}
+          path: /tmp/ckpt/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-log-s${{ inputs.stage }}
+          path: log_*.txt
+          retention-days: 90
+      - name: start the next stage
+        if: steps.year.outputs.year != 'done'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Y=${{ steps.year.outputs.year }}
+          if [ "$Y" -ge "${{ inputs.stop_year }}" ]; then echo "checkpoint at year $Y reaches ${{ inputs.stop_year }}: the chain ends"; exit 0; fi
+          gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}" \
+            -f ref=${{ inputs.ref }} -f prev_run=$GITHUB_RUN_ID -f stage=$(( ${{ inputs.stage }} + 1 )) -f stop_year=${{ inputs.stop_year }}
+          echo "started stage $(( ${{ inputs.stage }} + 1 ))"
