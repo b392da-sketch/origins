@@ -1676,3 +1676,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Contract version 2 after Codex review 057 (14 December 2026).** Six findings, all confirmed; the contract is revised (see the response).
 - **A latent fault found in the current code** (Codex; reproduced): `EventStore` moves events to its file by count inside `append`. An event updated later in the same tick (deaths from a hazard or disease, a war's outcome) loses the update without any error if 20,000 or more events were appended in between; casualty paths can append land-hunger events per band. No gate run is known to have reached it. The store seals only at tick boundaries, which removes it.
 - **Ben's decision needed:** whether ended polities, languages and places, which the approved note puts into this step, are deferred until the four main history streams are measured.
+
+**Ben, 14 December 2026:** ended polities, languages and places (and the other second-tier records) are deferred from step 2 to a later step with its own design, until the four main streams are measured.

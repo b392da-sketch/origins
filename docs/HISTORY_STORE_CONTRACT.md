@@ -177,9 +177,9 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 1. **Disk and compression:** raw segments first, measured on the largest fixture at a stage's highest point. Compressed blocks only if raw storage misses the disk budget, and then benchmarked for scans and repeated random reads (Codex). Taken as the plan.
 2. **Moving between runners:** one immutable batch per stage, kept while anything names it (Codex). Taken into G10.
 3. **Hash checks at restore:** every byte on every restore (Codex). Taken into G4.
-4. **Ended polities, languages and places:** **for Ben.** The approved note puts the language, places and trade records into step 2. The review recommends deferring them until the four streams are measured. Their 439 MB is the whole of their metadata sections, live records included. They feed live decisions (places resolves the polity named in a conquest; language follows parents through the catalogue), so moving them needs its own design. The contract proposes deferring them to a later step, with their size reported by the benchmark (G9) in the meantime. The same applies to the customs entries of ended bands, the sampled war and trade logs, and the writing and yearly logs.
+4. **Ended polities, languages and places:** **deferred (Ben, 14 December 2026).** The approved note puts the language, places and trade records into step 2. The review recommends deferring them until the four streams are measured. Their 439 MB is the whole of their metadata sections, live records included. They feed live decisions (places resolves the polity named in a conquest; language follows parents through the catalogue), so moving them needs its own design. They move in a later step with its own design; until then the benchmark reports their size (G9). The same applies to the customs entries of ended bands, the sampled war and trade logs, and the writing and yearly logs.
 5. **Readers of old history:** taken into G8 and test 9.
 
 ## 7. Not in this step
 
-The followed sample (option C), vectorising the slow systems (step 3), and, if Ben agrees, the second-tier records in question 4.
+The followed sample (option C), vectorising the slow systems (step 3), and the second-tier records in question 4 (deferred by Ben, 14 December 2026).

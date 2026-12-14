@@ -124,6 +124,7 @@ These steps follow the approved decision: NumPy first. A compiled extension is r
 
 1. **Profile the final code at a mature state.** Replay planet 4 seed 9 on the current code, keep its checkpoints near years 9,000, 11,000 and 13,500 as the benchmark fixtures (`.github/workflows/bench.yml`), and time and profile 20 years from each on three runners.
 2. **Keep the history out of memory.**
+   - **Scope revised (Ben, 14 December 2026; `docs/HISTORY_STORE_CONTRACT.md`):** this step moves the four main history streams: events, the compact log, the disease log and the polity log. Ended polities, languages and places, the sampled war and trade logs, and the writing and yearly logs are deferred to a later step with their own design; the benchmark reports their size meanwhile.
    - **The change:** events, disease rows and the polity, language, places and trade logs are written to files on disk as they are made, instead of being held in memory and rewritten at every save.
    - **Reading:** the reports, `explain.py` and the passes that read past events (the places pass) read the files on demand.
    - **What it cuts:** the memory peak and most of the save and restore time.
