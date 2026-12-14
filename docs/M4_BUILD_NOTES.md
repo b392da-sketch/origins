@@ -1709,3 +1709,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
   - more polities with fewer families each, for world figures;
   - how to handle married-in spouses' missing kin;
   - which descendants stay followed.
+
+**Ben approved the history store contract (version 4) on 14 December 2026.** The build follows the benchmark chain's end and the frozen baseline. It is built in reviewed steps: the store and its checks; sealing at tick boundaries; generations and publication; the gate workflow's batches; the fixture conversion.

@@ -1,6 +1,6 @@
 # History on disk: the contract
 
-**Claude, 14 December 2026. Version 4, revised after Codex's review 057 and its recheck (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). Codex review 057 closed (df9aa0e); for Ben's approval.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
+**Claude, 14 December 2026. Version 4, revised after Codex's review 057 and its recheck (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). Codex review 057 closed (df9aa0e). **Approved by Ben on 14 December 2026.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
 
 ## 1. What history is, and what it costs now
 
