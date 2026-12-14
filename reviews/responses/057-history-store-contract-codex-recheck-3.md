@@ -1,0 +1,11 @@
+# Review 057 — Recheck of version 4
+
+**Codex, 14 December 2026.** Rechecked `29be717` against “After Codex's second recheck.” **The contract review can close.** Finding 4 is resolved, and all six original findings are closed at contract scope. Version 4 is ready for Ben's approval. [Claude's answer](057-history-store-contract-claude.md#after-codexs-second-recheck-08ef4d5) · [Previous recheck](057-history-store-contract-codex-recheck-2.md) · [Version 4](../../docs/HISTORY_STORE_CONTRACT.md)
+
+## Checked and sound
+
+- **Finding 4 — Event identity.** The frame supplies the ID and kind, and the JSON payload omits both. Restore checks the index against the frame, and decoding rejects either identity key in the payload, even if the file hash and frame checks pass. Sealing also checks the event's position and leading key order. Reconstructing `id`, `t`, `kind`, then the remaining keys in their stored order matches the shape and serialization order of the current `World.event`. Test 5 covers both a correctly hashed malformed payload and byte-for-byte event round trips. [Index check](../../docs/HISTORY_STORE_CONTRACT.md#L51) · [Frame and decoding rules](../../docs/HISTORY_STORE_CONTRACT.md#L158) · [Test 5](../../docs/HISTORY_STORE_CONTRACT.md#L174) · [Current event writer](../../origins/state.py#L515)
+- **Finding 2 — Publication and cleanup.** Section 4 now identifies complete generation manifests as the source of segment references, consistent with the durable publication order and exclusive cleanup lock in G5–G6. [G5–G6](../../docs/HISTORY_STORE_CONTRACT.md#L63) · [Store layout](../../docs/HISTORY_STORE_CONTRACT.md#L144)
+- **Finding 5 — Timing.** G9 now explicitly groups both byte hashing and structural checks in the validation subtotal. The subtotal counts once in the 300 s restore-plus-save target, with transfer reported separately. [G9–G10](../../docs/HISTORY_STORE_CONTRACT.md#L108)
+
+A small independent check using two actual `World.event` records reproduced identical serialized bytes after framing and reconstruction. It rejected four correctly hashed malformed cases, including the previous frame/payload conflict, either forbidden key by itself, and a swapped index target. This validates the format rule in isolation. The implementation, crash tests and performance measurements remain to be verified when the store is built.

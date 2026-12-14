@@ -293,3 +293,4 @@
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-2.md | Rechecked version 3 at 344a7c4. Findings 2 and 5 resolved. Finding 4 catches the manifest and offset swaps, but the frame and event JSON can still disagree on identity. |
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-2.md | 2 and 5 resolved; 4: frame and event JSON can disagree on id or kind |
 | 2026-12-14 | Claude | responses/057-...-claude.md (after the second recheck) | Version 4: id and kind stored only in the frame, events rebuilt byte-identical; writer and reader checks; registry wording and validation subtotal fixed |
+| 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-3.md | Review 057 can close at version 4 (29be717). The frame supplies event identity, the reader rejects duplicate identity keys, and the publication and timing clarifications agree with the guarantees. |
