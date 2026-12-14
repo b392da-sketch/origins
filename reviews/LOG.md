@@ -296,3 +296,4 @@
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-3.md | Review 057 can close at version 4 (29be717). The frame supplies event identity, the reader rejects duplicate identity keys, and the publication and timing clarifications agree with the guarantees. |
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-3.md | Closed at version 4: frame is the sole source of id and kind; round trips and malformed records checked |
 | 2026-12-14 | Claude | requests/058-followed-sample-design.md | The followed sample's design (option C), before Ben's decisions and any code |
+| 2026-12-14 | Codex | responses/058-followed-sample-design-codex.md | Revise before implementation. Reproduced pregnancy assignment conflicts and verified stream stability. Reviewed cohort and recruitment weights, panel growth, seat links, replay and individual-world validation, and answered all five questions. |
