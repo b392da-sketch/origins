@@ -54,7 +54,7 @@ The history files a running world already writes become **its permanent store**,
 - Both the original line and the branch stay restorable (Codex, recheck of 054, finding 2).
 
 **G7. The digest.** `persist.digest` stays exactly as it is, so digests from before and after the change can be compared and the benchmark baseline stays valid. Its blind spot (it hashes only the event count, the last event and the recent window) is closed by a separate whole-history digest: the hash chain of the store's segments, plus the hot tail. Replay tests and the benchmark require both to match.
-- **This differs from the note**, which said the digest would gain the running hashes. Changing the digest itself would make every older digest incomparable. For Ben to confirm.
+- **This differs from the note**, which said the digest would gain the running hashes. Changing the digest itself would make every older digest incomparable. **Ben agreed on 14 December 2026.**
 
 **G8. Readers unchanged.** `EventStore` (indexing, iteration, `ids_of`, `of`, `counts`, `pop` on the hot tail), `PolityLog`, the compact log's tables and the disease log's `RowLog` keep their interfaces. `explain.py`, the gates' reports and the observatory read through them as now.
 

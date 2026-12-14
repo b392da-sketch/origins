@@ -1670,3 +1670,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Not a baseline:** these fingerprints are format 1 (the polity log hashed by rows). The replay baseline comes from a run of the current harness on the chain's three fixtures.
 
 **History store contract drafted (14 December 2026),** `docs/HISTORY_STORE_CONTRACT.md`, for Codex's review (057) and Ben's approval before any code. It rests on an inventory from the code and G4a's stage-23 log: of about 33 GB unpacked at year 13,467, events (13.7 GB), the compact log (about 8 GB), the disease log (2.6 GB) and the polity log (1.1 GB) are history; the customs log (0.7 GB, the last 12 changes per band) is state. Found: a write into an event already on disk is silently dropped by `EventStore` today. No current code does it, and the contract makes it an error.
+
+**Ben, 14 December 2026:** agreed to the contract's G7. `persist.digest` stays unchanged, and a separate whole-history digest is added (the scale note had said the digest itself would change).
