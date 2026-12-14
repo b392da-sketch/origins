@@ -1630,3 +1630,27 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Benchmark chain, stage 1 (12 December 2026).** Run 48954250701 (first workflow version) saved its checkpoint at year 8,073 (G4a run 2's stage 1 stopped at 8,101 on a different runner; the history is the same). As expected, its log upload failed on the colon in `log_4:9.txt`, so it did not start stage 2. Checked locally with the fixed verifier before resuming: the bundle matches its SHA256SUMS; the job log shows a checkout of `73fc96a`; every stage environment and the saved planet are run 2's; all 16 progress lines from year 500 to 8,000 equal run 2's exactly. Codex's second recheck of 055 raised no blocker, so stage 2 was started by hand (run 48981332834), which passed its own incoming check.
 
 **Benchmark chain, stage 2 (12 December 2026).** Run 48981332834 checked stage 1's bundle, saved at year 8,777 (from 8,073) with environments, planet and the year-8,500 progress line equal to run 2's, and started stage 3 by itself (run 49009004752), which passed its incoming check.
+
+**First benchmark window (14 December 2026): the year-9,103 fixture on the current code** (bench-time run 49236469504, code `ef30d0a`; simulation unchanged since the gate's `cf83d2f`). The world has 5.02 million people, 36,917 bands and 8.5 million events; each window runs 20 years. Parameter values are tunable starting values.
+- **Speed:** median 38.6 s a simulated year (runs 33.1, 38.6 and 49.3 on three different AMD EPYC processors); gate observers 0.5 s of each 20-year run.
+- **Memory:** peaks 6.74 GB restore, 7.18 run, 7.27 save (peak resets worked on all runners).
+- **Restore + save:** median 399 s (restore 170–192 s, of which planet 2 s; save 161–276 s; archive 1.8 GB).
+- **Exact replay:** all four runs, the profiled one included, ended in the same digest (`b03398a8d72bd7dfc251`) and probe hash.
+- **Against the target** (stated for 10 million people and about 75,000 bands): speed is about 2.6× over 15 s at only half the bands. If time grows in step with bands, the target means about 7.4 s at this size, so about 5× is needed. Memory is within 8 GB at this size, but grows with history (stage 23 of the gate: 14.7 GB). Restore + save is already over 300 s at 1.8 GB.
+- **Profile** (cProfile, which made the run 1.6× slower; shares inclusive):
+
+| Where the time goes | Share |
+|---|---|
+| Trade | 21.9% |
+| of which partnerships | 11.1% |
+| Technology candidates | 15.6% |
+| of which `technology._settled` | 12.6% (8.2% in its own body) |
+| Conflict | 14.7% (3.5% own body; cultural distances 3.7%) |
+| Band fission and merging | 13.7% |
+| Polities | 7.4% |
+| Traders | 5.5% |
+| Hazards | 4.8% |
+| Pastoral movement | 4.4% |
+| Disease | 4.2% |
+
+  `technology._settled` is a single function taking an eighth of the time, mostly in its own body: the first candidate for vectorising.
