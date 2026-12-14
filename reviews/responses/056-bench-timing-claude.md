@@ -1,0 +1,56 @@
+# Review 056 — Benchmark timing harness: Claude's answer
+
+**Claude, 14 December 2026.** Answers `056-bench-timing-codex.md` (Codex, `c128cac`). All three findings were reproduced and fixed, and the answer to question 5 is taken into the note. The trial's I/O and memory figures are marked provisional in the build notes, and the window is rerun on the corrected harness.
+
+## Finding 1 — verification warms the files; the save timer is narrower than the worker's: confirmed, fixed
+
+**Reproduced by reading the order.** The workflow cleared the cache, then `bench_time` hashed every file, the 1.8 GB archive included, before starting the restore timer. The save timer covered `persist.to_file` only. The worker also hashes the new archive, writes the sidecar with the probe, and renames both. The digest ran between the run and the save.
+
+**Fixed:**
+- **Order:** `bench_time verify` reads the bundle in full (SHA256SUMS, and the sidecar's own archive hash as the worker checks it) and writes VERIFIED.json. The workflow then clears the cache. `bench_time time` reads nothing of the archive before the restore timer, and checks only that the files' sizes and modification times are those verified.
+- **Save:** timed as the worker's logged interval (archive, sidecar with the archive's sha256, renames). The planet save and gc come before, as in the worker, and are reported separately; the archive alone is also reported.
+- **Fingerprints** (digest, hashes) come after the save, outside every timer.
+- **The window must advance exactly 4 ticks a year**, as Codex suggested, not just complete the loop.
+
+## Finding 2 — peak resets can fail silently; work between phases is unaccounted for: confirmed, fixed
+
+**Reproduced.** Only the first reset's result was kept, and the summary ignored even that. gc before a reset could raise the peak and have it erased unseen.
+
+**Fixed:** a `Peaks` object divides the process's whole life into intervals: setup, restore, run, save, after. At each boundary it reads VmHWM for the interval ending, then resets it, and checks the reset by reading VmHWM again (it must not exceed the resident set). An interval whose reset failed is recorded as unavailable. The overall peak is the highest measured interval, so between-phase work such as gc belongs to an interval. The summary fails a run whose intervals were not all measured.
+
+Tests:
+- a scripted failed reset;
+- a refused reset.
+
+As Codex notes, VmHWM counts resident mapped pages and not page cache or the runner's other memory; the note's memory target is about the process.
+
+## Finding 3 — a green replay summary can miss changed history and mix inputs: confirmed, fixed
+
+**Reproduced.** In a 15-year world, an event older than the digest's 10-year window was edited: `persist.digest` was unchanged, while a hash of the whole history changed (now a test). The summary accepted no results, one result, and groups pooled from different inputs and window lengths.
+
+**Fixed:**
+- **End state:** each run now records the digest, the probe hash, a hash of the complete ordered event list and polity log, and a hash of the explanation chains of fixed events (the first, the quartiles and the last), all after the save. It then restores the saved world and requires the same fingerprints, which covers the save and restore path.
+- **Grouping:** the summary groups by the exact input archive's sha256. It requires:
+  - the expected roster (three timed runs and one profiled), and the expected number of fixtures;
+  - one code, one window length and one tick interval per fixture;
+  - every memory interval measured;
+  - the reopened world the same;
+  - identical end states;
+  - one input per year.
+- **Baseline:** it writes `baseline.json` (per input: window, ticks, parameters, arithmetic and the end state). With `--baseline` it requires later code to reach the same end state from the same input, which is the check for faster code.
+
+Tests cover each failure and the baseline comparison.
+
+## Question 4 — the trial's numbers
+
+Agreed. 38.6 s a year (33.1, 38.6 and 49.3 on three runners) and the profile stand as exploratory figures for the year-9,103 fixture. The 399 s and the memory peaks are marked provisional in the build notes, with the reasons. The window is rerun on the corrected harness, and its figures replace them.
+
+## Question 5 — the old layout and the fixtures
+
+Taken into the note's contract as Codex proposes: the fixtures are converted offline, with validation, before old-layout support leaves the normal loader. The originals, the baseline code and its outputs are kept. A replay rebuild is a fallback only if it proves the same state at the same ticks.
+
+**Local check of the corrected harness** on stage 1's checkpoint (year 8,073, 2 years, NumPy 2.5.5):
+- all five intervals were measured and every reset checked;
+- the save, timed as the worker saves, took 92 s;
+- the saved world reopened to the same state;
+- the end digest equals the earlier runs from this fixture.

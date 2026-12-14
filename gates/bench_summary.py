@@ -1,49 +1,92 @@
 """Summarise benchmark windows (gates/bench_time.py results) against the scale target (docs/SCALE_DESIGN_NOTE.md,
-section 2, approved by Ben on 12 December 2026).
+section 2, approved by Ben on 12 December 2026; Codex review 056).
 
-    python -m gates.bench_summary <folder of result json> <summary.md>
+    python -m gates.bench_summary <folder of result json> <summary.md> [--expect 3,1] [--fixtures N]
+                                  [--baseline <baseline.json>] [--write-baseline <baseline.json>]
 
-Per fixture, over its unprofiled runs: speed is the median of the runs' mean seconds per simulated year; memory is
-the highest peak of any phase of any run; restore plus save is the median. Every run from one fixture must end with
-the same digest and probe hash (exact replay across runners); a disagreement is reported and fails. Growth with
-history compares the fixtures near years 11,000 and 13,500 and is a projection: their speed ratio is converted to a
-5,000-year figure assuming constant proportional growth, and judged against 10%.
+Results are grouped by their exact input archive (sha256), not by year. Every group must hold the expected roster
+(by default three timed runs and one profiled run), one code, one window length and one tick interval; every run must
+have measured all its memory intervals and reopened its saved world to the same state; and every run of a group,
+the profiled one included, must end in the same state: persist.digest, the probe's hash, the complete history's hash
+and the fixed explanations' hash. With --baseline those end states must also equal a frozen baseline's for the same
+input (how faster code is checked for unchanged results). Any failure is reported and the exit status is 1.
+
+Per fixture: speed is the median of the timed runs' mean seconds per simulated year; memory is the highest
+interval peak of any timed run; restore plus save is the median. Growth with history compares the fixtures near years
+11,000 and 13,500 and is a projection: their speed ratio converted to 5,000 years at a constant proportional rate.
 """
+import argparse
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
 
 TARGET = {"s_per_year": 15.0, "peak_gb": 8.0, "restore_plus_save_s": 300.0, "growth_5000": 0.10}
+END = ("t", "digest", "probe_sha256", "history_sha256", "explain_sha256")
 
 
 def load(folder):
-    runs = [json.loads(p.read_text()) for p in sorted(Path(folder).rglob("*.json"))]
-    by = {}
+    return [json.loads(p.read_text()) for p in sorted(Path(folder).rglob("result.json"))]
+
+
+def summarise(runs, expect=(3, 1), fixtures=None, baseline=None):
+    bad, rows, base_out = [], [], {}
+    if not runs:
+        bad.append("no results")
+    groups = {}
     for r in runs:
-        by.setdefault(r["fixture"]["year"], []).append(r)
-    return by
-
-
-def summarise(by):
-    rows, bad = [], []
-    for year in sorted(by):
-        rs = [r for r in by[year] if not r["profiled"]]
-        allr = by[year]
-        ends = {(r["after"]["digest"], r["after"]["probe_sha256"]) for r in allr}
+        groups.setdefault(r["fixture"]["input_sha256"]["w4_s9.zip"], []).append(r)
+    if fixtures is not None and len(groups) != fixtures:
+        bad.append(f"{len(groups)} fixtures, {fixtures} expected")
+    years = {}
+    for key, rs in groups.items():
+        y = rs[0]["fixture"]["year"]
+        years.setdefault(y, []).append(key)
+        timed = [r for r in rs if not r["profiled"]]
+        prof = [r for r in rs if r["profiled"]]
+        tag = f"fixture {y} ({key[:12]})"
+        if (len(timed), len(prof)) != tuple(expect):
+            bad.append(f"{tag}: {len(timed)} timed and {len(prof)} profiled runs, {expect[0]} and {expect[1]} expected")
+        for field, vals in (("code", {r["code"] for r in rs}), ("window", {r["years"] for r in rs}),
+                            ("ticks", {tuple(r["run"]["ticks"]) for r in rs})):
+            if len(vals) != 1:
+                bad.append(f"{tag}: runs differ in {field}: {sorted(map(str, vals))}")
+        for r in rs:
+            m = r.get("memory", {})
+            if not m.get("all_reset") or m.get("peak_gb") is None or not math.isfinite(m["peak_gb"]):
+                bad.append(f"{tag}: a run's memory intervals were not all measured ({m.get('intervals_gb')})")
+            if not r.get("reopen", {}).get("same"):
+                bad.append(f"{tag}: a run's saved world did not reopen to the same state")
+        ends = {tuple(r["after"][k] for k in END) for r in rs}
         if len(ends) != 1:
-            bad.append(f"fixture {year}: {len(allr)} runs end in {len(ends)} different states")
-        if not rs:
-            bad.append(f"fixture {year}: no unprofiled run")
+            bad.append(f"{tag}: {len(rs)} runs end in {len(ends)} different states")
+        end = dict(zip(END, sorted(ends)[0]))
+        base_out[key] = {"year": y, "window": rs[0]["years"], "ticks": rs[0]["run"]["ticks"],
+                         "params": rs[0]["env"].get("params"), "arith": rs[0]["env"].get("arith"), **end}
+        if baseline is not None:
+            b = baseline.get(key)
+            if b is None:
+                bad.append(f"{tag}: no baseline for this input")
+            else:
+                diff = [k for k in ("window", "ticks", *END) if b.get(k) != base_out[key].get(k)]
+                if diff:
+                    bad.append(f"{tag}: differs from the baseline in {', '.join(diff)}")
+        if not timed:
             continue
-        rows.append({"year": year, "n": len(rs), "bands": rs[0]["world"]["bands"], "people": rs[0]["world"]["people"],
-                     "events": rs[0]["world"]["events"],
-                     "s_per_year": statistics.median(r["run"]["s_per_year_mean"] for r in rs),
-                     "s_per_year_runs": [r["run"]["s_per_year_mean"] for r in rs],
-                     "peak_gb": max(r["peak_gb"] for r in rs),
-                     "peaks": {k: max(r[k]["peak_gb"] for r in rs) for k in ("restore", "run", "save")},
-                     "restore_plus_save_s": statistics.median(r["restore_plus_save_s"] for r in rs),
-                     "code": sorted({r["code"] for r in allr}), "cpus": sorted({r["env"].get("cpu", "") for r in rs})})
+        rows.append({"year": y, "n": len(timed), "bands": timed[0]["world"]["bands"],
+                     "people": timed[0]["world"]["people"], "events": timed[0]["world"]["events"],
+                     "s_per_year": statistics.median(r["run"]["s_per_year_mean"] for r in timed),
+                     "s_per_year_runs": [r["run"]["s_per_year_mean"] for r in timed],
+                     "peak_gb": max((r["memory"].get("peak_gb") or float("nan")) for r in timed),
+                     "intervals": {k: max((r["memory"].get("intervals_gb", {}).get(k) or 0) for r in timed)
+                                   for k in ("restore", "run", "save", "after")},
+                     "restore_plus_save_s": statistics.median(r["restore_plus_save_s"] for r in timed),
+                     "code": sorted({r["code"] for r in rs}), "cpus": sorted({r["env"].get("cpu", "") for r in timed})})
+    for y, keys in years.items():
+        if len(keys) > 1:
+            bad.append(f"year {y}: {len(keys)} different input archives")
+    rows.sort(key=lambda r: r["year"])
     growth = None
     mid = [r for r in rows if 11000 <= r["year"] <= 11500]
     late = [r for r in rows if 13500 <= r["year"] <= 13829]
@@ -54,7 +97,7 @@ def summarise(by):
         growth = {"from": a["year"], "to": b["year"], "delta": delta, "ratio": ratio,
                   "bound": 1.10 ** (delta / 5000) - 1, "projected_5000": ratio ** (5000 / delta) - 1,
                   "bands": (a["bands"], b["bands"])}
-    return rows, growth, bad
+    return rows, growth, bad, base_out
 
 
 def fmt(rows, growth, bad):
@@ -62,17 +105,19 @@ def fmt(rows, growth, bad):
            "Targets (approved 12 December 2026, for 10 million people): at most 15 s a simulated year, 8 GB peak, "
            "300 s restore plus save, and at most 10% growth over 5,000 years of history. These worlds have "
            "the people shown below (at most about 6.5 million): the figures are measured at those sizes; the 10-million "
-           "figure is not measured here.", "",
-           "| Fixture year | People | Bands | Events | Runs | s a year (median; runs) | Peak GB (restore/run/save) "
-           "| Restore + save s | Meets |",
+           "figure is not measured here. Restore is from a cold file cache; save is timed as the gate's worker saves.",
+           "",
+           "| Fixture year | People | Bands | Events | Runs | s a year (median; runs) | Peak GB (restore/run/save/after)"
+           " | Restore + save s | Meets |",
            "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
+        iv = r["intervals"]
         meets = [r["s_per_year"] <= TARGET["s_per_year"], r["peak_gb"] <= TARGET["peak_gb"],
                  r["restore_plus_save_s"] <= TARGET["restore_plus_save_s"]]
         out.append(f"| {r['year']:,} | {r['people']:,} | {r['bands']:,} | {r['events']:,} | {r['n']} | "
                    f"{r['s_per_year']:.2f}; {', '.join(f'{x:.2f}' for x in r['s_per_year_runs'])} | "
-                   f"{r['peak_gb']:.2f} ({r['peaks']['restore']:.2f}/{r['peaks']['run']:.2f}/{r['peaks']['save']:.2f})"
-                   f" | {r['restore_plus_save_s']:.0f} | speed {'yes' if meets[0] else 'no'}, memory "
+                   f"{r['peak_gb']:.2f} ({iv['restore']:.2f}/{iv['run']:.2f}/{iv['save']:.2f}/{iv['after']:.2f}) | "
+                   f"{r['restore_plus_save_s']:.0f} | speed {'yes' if meets[0] else 'no'}, memory "
                    f"{'yes' if meets[1] else 'no'}, restore+save {'yes' if meets[2] else 'no'} |")
     out.append("")
     if growth:
@@ -86,8 +131,9 @@ def fmt(rows, growth, bad):
     else:
         out.append("**Growth with history:** not computed (needs the fixtures near 11,000 and 13,500).")
     out.append("")
-    out.append("Exact replay across runners: " + ("every run of a fixture ended in the same state." if not bad else
-                                                   "**FAILED**: " + "; ".join(bad)))
+    out.append("Checks (roster, one code and window per fixture, memory intervals, reopening, identical end states"
+               " including the complete history and fixed explanations): " +
+               ("all passed." if not bad else "**FAILED**: " + "; ".join(bad)))
     out.append("")
     out.append(f"Code timed: {', '.join(sorted({c for r in rows for c in r['code']}))}. CPUs: "
                f"{'; '.join(sorted({c for r in rows for c in r['cpus']}))}.")
@@ -97,8 +143,19 @@ def fmt(rows, growth, bad):
 
 
 if __name__ == "__main__":
-    rows, growth, bad = summarise(load(sys.argv[1]))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("results")
+    ap.add_argument("summary")
+    ap.add_argument("--expect", default="3,1")
+    ap.add_argument("--fixtures", type=int, default=None)
+    ap.add_argument("--baseline", default="")
+    ap.add_argument("--write-baseline", default="")
+    a = ap.parse_args()
+    base = json.loads(Path(a.baseline).read_text()) if a.baseline else None
+    rows, growth, bad, out = summarise(load(a.results), tuple(int(x) for x in a.expect.split(",")), a.fixtures, base)
     text = fmt(rows, growth, bad)
-    Path(sys.argv[2]).write_text(text)
+    Path(a.summary).write_text(text)
+    if a.write_baseline:
+        Path(a.write_baseline).write_text(json.dumps(out, indent=1))
     print(text)
     sys.exit(1 if bad else 0)

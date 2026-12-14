@@ -136,6 +136,14 @@ These steps follow the approved decision: NumPy first. A compiled extension is r
      - **The digest** today hashes the event count, the last event and a recent window, so a change to an older event can pass it. It gains the running hashes of the whole history.
    - **Tests:** an uninterrupted run against a run stopped and restored at several points, comparing the complete ordered history, explanations of old and recent events, and the gate record; a crash between file and checkpoint; restoring an earlier checkpoint, continuing on a new branch, and then restoring the later checkpoint of the original line, both giving their own complete histories.
    - **Older saves:** gate checkpoints are deleted as runs go, so the proposal is to retire saves of the old layout, with a clear error on loading one, unless Ben wants a converter (which would be validated against a populated save's logs and event numbers).
+   - **The benchmark fixtures are the exception** (Codex review 056, question 5): retiring the old layout would leave them unreadable by the new code. Before old-layout support leaves the normal loader, each fixture is converted offline and the conversion validated:
+     - the original bundles, the baseline timing code and its expected outputs are kept;
+     - source and output manifests are recorded;
+     - the converted fixture has the same tick, planet, parameters, random-stream states, complete ordered history, event numbers and sampled explanations;
+     - old and converted fixtures run the same window to the same end state, probe and history;
+     - the converted world saves and reopens on the new path.
+
+     Conversion is outside the timing windows. Rebuilding the fixtures by a long replay is a fallback, acceptable only if it proves the same state at the same ticks.
 3. **Vectorise the per-pair and per-band loops,** in the order the new profile gives. Not all of them can be vectorised end to end:
    - **Fission and merging** change recipient groups, cell occupancy and sizes within the pass, with ordered random draws and event numbers; review 050 found a real failure from a stale snapshot there. Only their read-only calculations can be batched.
    - **Conflict** is another pass whose changes affect later steps of the same pass.

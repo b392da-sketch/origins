@@ -24,6 +24,9 @@ on:
       years:
         description: "Years in each window"
         default: "20"
+      baseline:
+        description: "A frozen baseline (path in the repository) whose end states the results must equal"
+        default: ""
 
 permissions:
   contents: read
@@ -103,6 +106,8 @@ jobs:
           assert "${{ matrix.name }}" == f"bench-ckpt-s{p['stage']}-y{p['year']}", "artifact name and provenance differ"
           print("fixture", p["stage"], p["year"], "chain of", len(p["chain"]))
           EOF
+      - name: verify the fixture (reads it in full, so before the cache is cleared)
+        run: python -m gates.bench_time verify /tmp/fixture
       - name: cold file cache
         run: sync && echo 3 | sudo tee /proc/sys/vm/drop_caches
       - name: time the window
@@ -111,7 +116,7 @@ jobs:
         run: |
           mkdir -p out
           P=""; [ "${{ matrix.rep }}" = profile ] && P="--profile out/profile.pstats"
-          python -m gates.bench_time /tmp/fixture out/result.json --years ${{ inputs.years }} $P
+          python -m gates.bench_time time /tmp/fixture out/result.json --years ${{ inputs.years }} $P
       - uses: actions/upload-artifact@v4
         with:
           name: time-${{ matrix.name }}-${{ matrix.rep }}
@@ -119,7 +124,7 @@ jobs:
           retention-days: 90
 
   summary:
-    needs: time
+    needs: [resolve, time]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -132,7 +137,9 @@ jobs:
           path: results
       - run: |
           find results -name result.json | sort
-          python3 -m gates.bench_summary results summary.md
+          N=$(echo '${{ needs.resolve.outputs.matrix }}' | python3 -c "import json,sys;print(len({(x['run'],x['name']) for x in json.load(sys.stdin)['include']}))")
+          B=""; [ -n "${{ inputs.baseline }}" ] && B="--baseline ${{ inputs.baseline }}"
+          python3 -m gates.bench_summary results summary.md --fixtures $N --write-baseline baseline.json $B
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -140,5 +147,6 @@ jobs:
           name: bench-summary
           path: |
             summary.md
+            baseline.json
             results/
           retention-days: 90

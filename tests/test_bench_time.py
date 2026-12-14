@@ -1,40 +1,142 @@
-"""The benchmark summary's rules (gates/bench_summary.py; docs/SCALE_DESIGN_NOTE.md, section 2)."""
+"""The benchmark harness and summary (gates/bench_time.py, gates/bench_summary.py; Codex review 056)."""
+import copy
+import json
+import pickle
+import types
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
 
-from gates import bench_summary as S
+from gates import bench_check, bench_summary as S, bench_time as T
 
 
-def run(year, spy, peaks=(1.0, 2.0, 3.0), rs=100.0, digest="d", profiled=False, bands=49000):
-    return {"fixture": {"year": year}, "profiled": profiled, "code": "c", "env": {"cpu": "x"},
-            "world": {"bands": bands, "people": 6_000_000, "events": 1},
-            "run": {"s_per_year_mean": spy, "peak_gb": peaks[1]}, "restore": {"peak_gb": peaks[0]},
-            "save": {"peak_gb": peaks[2]}, "peak_gb": max(peaks), "restore_plus_save_s": rs,
-            "after": {"digest": digest, "probe_sha256": "p"}}
+def run(year=11157, spy=10.0, rs=100.0, profiled=False, key="k1", code="c", years=20, ticks=(1, 81),
+        reset=True, reopen=True, history="h", peak=3.0):
+    return {"fixture": {"year": year, "input_sha256": {"w4_s9.zip": key}}, "profiled": profiled, "code": code,
+            "years": years, "env": {"cpu": "x", "params": "p", "arith": "a"},
+            "world": {"bands": 49000, "people": 6_000_000, "events": 1},
+            "run": {"s_per_year_mean": spy, "ticks": list(ticks)},
+            "memory": {"all_reset": reset, "peak_gb": peak if reset else None,
+                       "intervals_gb": {"setup": 1, "restore": 2, "run": peak, "save": 2, "after": 1}},
+            "restore_plus_save_s": rs, "reopen": {"same": reopen},
+            "after": {"t": ticks[1], "digest": "d", "probe_sha256": "p", "history_sha256": history,
+                      "explain_sha256": "x"}}
+
+
+def roster(**kw):
+    return [run(spy=10, **kw), run(spy=30, **kw), run(spy=12, rs=400, **kw), run(spy=99, profiled=True, **kw)]
 
 
 class Summary(unittest.TestCase):
     def test_median_max_and_profile_excluded(self):
-        by = {11157: [run(11157, 10), run(11157, 30), run(11157, 12, peaks=(1, 9, 2), rs=400),
-                      run(11157, 99, profiled=True)]}
-        rows, growth, bad = S.summarise(by)
+        rows, growth, bad, base = S.summarise(roster())
         r = rows[0]
-        self.assertEqual((r["n"], r["s_per_year"], r["peak_gb"], r["restore_plus_save_s"]), (3, 12, 9, 100))
-        self.assertIsNone(growth)
+        self.assertEqual((r["n"], r["s_per_year"], r["restore_plus_save_s"]), (3, 12, 100))
         self.assertEqual(bad, [])
+        self.assertEqual(base["k1"]["history_sha256"], "h")
 
-    def test_replay_disagreement_fails(self):
-        rows, growth, bad = S.summarise({9103: [run(9103, 5), run(9103, 5, digest="other")]})
-        self.assertTrue(bad)
+    def test_failures(self):
+        cases = {
+            "empty": [],
+            "roster": roster()[:1],
+            "code": roster()[:3] + [run(profiled=True, code="other")],
+            "window": roster()[:3] + [run(profiled=True, years=2, ticks=(1, 9))],
+            "memory": roster()[:3] + [run(profiled=True, reset=False)],
+            "reopen": roster()[:3] + [run(profiled=True, reopen=False)],
+            "history": roster()[:3] + [run(profiled=True, history="other")],
+            "two inputs one year": roster() + roster(key="k2"),
+        }
+        for name, runs in cases.items():
+            self.assertTrue(S.summarise(runs)[2], name)
+        self.assertTrue(S.summarise(roster(), fixtures=2)[2])
+
+    def test_baseline(self):
+        _, _, _, base = S.summarise(roster())
+        self.assertEqual(S.summarise(roster(), baseline=base)[2], [])
+        self.assertTrue(S.summarise(roster(history="changed"), baseline=base)[2])
+        self.assertTrue(S.summarise(roster(key="k9"), baseline=base)[2])           # no baseline for the input
 
     def test_growth_projection(self):
-        by = {11157: [run(11157, 10)], 13689: [run(13689, 10.4)]}
-        rows, g, bad = S.summarise(by)
+        rs = roster(year=11157) + roster(year=13689, key="k2")
+        for r in rs[4:]:
+            r["run"]["s_per_year_mean"] *= 1.04
+        rows, g, bad, _ = S.summarise(rs)
         self.assertEqual(g["delta"], 2532)
-        self.assertAlmostEqual(g["bound"], 1.10 ** (2532 / 5000) - 1)
         self.assertAlmostEqual(g["projected_5000"], 1.04 ** (5000 / 2532) - 1)
         self.assertIn(": meets", S.fmt(rows, g, bad))
-        rows, g, bad = S.summarise({11157: [run(11157, 10)], 13689: [run(13689, 10.6)]})
+        for r in rs[4:]:
+            r["run"]["s_per_year_mean"] *= 1.06 / 1.04
+        rows, g, bad, _ = S.summarise(rs)
         self.assertIn("does not meet", S.fmt(rows, g, bad))
+
+
+class Harness(unittest.TestCase):
+    def test_peaks_intervals_and_failed_reset(self):
+        # setup: reset checked (hwm 5 > rss 2: failed); restore: setup unavailable, reset checked (3, 3: fine);
+        # finish: restore's peak read (7), then a last reset (1, 1)
+        vals = iter([5.0, 2.0, 3.0, 3.0, 7.0, 1.0, 1.0])
+        with mock.patch.object(T, "_status", lambda key: next(vals)), \
+                mock.patch.object(Path, "write_text", lambda self, s: None):
+            p = T.Peaks()
+            p.boundary("setup")
+            p.boundary("restore")
+            out = p.finish()
+        self.assertEqual(out["intervals_gb"], {"setup": None, "restore": 7.0})
+        self.assertFalse(out["all_reset"])
+        self.assertEqual(out["peak_gb"], 7.0)
+
+    def test_reset_refused(self):
+        def refuse(self, s):
+            raise OSError("not permitted")
+        with mock.patch.object(Path, "write_text", refuse):
+            p = T.Peaks()
+            p.boundary("setup")
+            p.boundary("restore")
+        self.assertIsNone(p.intervals["setup"])
+        out = {**p.intervals}
+        self.assertIn("setup", out)
+
+    def _bundle(self, d):
+        d.mkdir()
+        (d / "w4_s9.zip").write_bytes(b"archive")
+        (d / "w4_s9.planet").write_bytes(pickle.dumps(types.SimpleNamespace(fingerprint="f")))
+        (d / "w4_s9.json").write_text(json.dumps({"archive_sha256": bench_check.sha(d / "w4_s9.zip"), "t": 1}))
+        (d / "SHA256SUMS").write_text("".join(f"{bench_check.sha(d / f)}  {f}\n" for f in bench_check.FILES))
+        (d / "PROVENANCE.json").write_text(json.dumps({"stage": 3, "year": 9103, "run": 1, "chain": ["1"]}))
+
+    def test_verify_and_changed_files(self):
+        with TemporaryDirectory() as t:
+            d = Path(t) / "f"
+            self._bundle(d)
+            rec = T.verify(d)
+            self.assertIn("w4_s9.zip", rec["input_sha256"])
+            (d / "w4_s9.zip").write_bytes(b"archivX")                         # same size, new time
+            with self.assertRaises(SystemExit):
+                T.time_window(d, Path(t) / "o.json", 1, "", False)
+            self._bundle(Path(t) / "g")
+            m = json.loads((Path(t) / "g" / "w4_s9.json").read_text())
+            m["archive_sha256"] = "0" * 64
+            (Path(t) / "g" / "w4_s9.json").write_text(json.dumps(m))
+            p = Path(t) / "g"
+            (p / "SHA256SUMS").write_text("".join(f"{bench_check.sha(p / f)}  {f}\n" for f in bench_check.FILES))
+            with self.assertRaises(SystemExit):                                # the sidecar names another archive
+                T.verify(p)
+
+    def test_history_hash_sees_old_events(self):
+        from origins import persist
+        from tests.test_m0 import world
+        w = world(years=15)
+        self.assertGreater(len(w.events), 2)
+        before = T.history_hashes(w)
+        d0 = persist.digest(w)
+        e = w.events[0]
+        self.assertLess(e["t"], w.t - 10 * 4)                                 # older than the digest's window
+        e.setdefault("data", {})["note"] = "edited"                           # an old event, outside the recent window
+        self.assertEqual(persist.digest(w), d0)                               # the digest does not see it
+        self.assertNotEqual(T.history_hashes(w)["history_sha256"], before["history_sha256"])
+        w2 = copy.deepcopy(w)
+        self.assertEqual(T.history_hashes(w2), T.history_hashes(w))
 
 
 if __name__ == "__main__":
