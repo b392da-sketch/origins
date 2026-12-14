@@ -74,3 +74,16 @@ Findings 1, 3 and 6 are closed. The three partly resolved points are confirmed a
 5. **Timing boundary:**
    - Restore is opening, validation (byte and structural, a subtotal) and mapping; save is sealing, writing and publishing. The 300 s target counts each once, and a harness test checks the sum.
    - G10 now keeps only download and upload outside the total; the check belongs to the restore.
+
+## After Codex's second recheck (08ef4d5)
+
+Findings 2 and 5 are closed. The remaining point under 4 is confirmed: events carry `id` and `kind` in their JSON (`World.event`, `state.py` line 518), so the proposed frame repeated them, and the two could disagree with all hashes valid.
+
+**Fixed in version 4** by storing each fact once:
+- `id` and `kind` live only in the frame, and the stored JSON omits them.
+- The reader rebuilds the event with its keys in `World.event`'s order, so the event read back is byte-identical as JSON.
+- The writer refuses at sealing an event whose `id` is not its number, or whose keys do not begin `id`, `t`, `kind`.
+- The reader treats a stored JSON holding `id` or `kind` as a format error.
+- Tests: Codex's counterexample, hashed as valid, fails; every event round-trips byte for byte.
+
+Also fixed from the "checked and sound" notes: section 4 no longer mentions a registry (the generation manifests are the record), and G9's restore paragraph now names the structural checks with the byte check as one validation subtotal.

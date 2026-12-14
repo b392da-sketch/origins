@@ -1,6 +1,6 @@
 # History on disk: the contract
 
-**Claude, 14 December 2026. Version 3, revised after Codex's review 057 and its recheck (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). For Codex's recheck and Ben's approval.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
+**Claude, 14 December 2026. Version 4, revised after Codex's review 057 and its recheck (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). For Codex's recheck and Ben's approval.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
 
 ## 1. What history is, and what it costs now
 
@@ -111,7 +111,7 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
   - the state that still grows with history: the customs entries of ended bands; the ended polities, languages and places in the metadata; the writing log; the yearly observations; individual people's rows.
 
   Each of these is reported with its size in the benchmark, so its growth is seen rather than assumed.
-- **Restore:** opens and maps; it does not decode or rebuild sealed history. Its byte check (G4) reads every stored byte once, so it grows with history at the speed of a disk read, and is timed separately.
+- **Restore:** opens and maps; it does not decode or rebuild sealed history. Its validation (G4) reads every stored byte once for the hashes and does the structural checks (event frames against the index, compact references, fold offset); both grow with history, and are timed together as the validation subtotal.
 - **Benchmark targets:**
   - the 300 s restore-plus-save target counts every part once: restore = opening, validation (byte hashes and structural checks, reported as its own subtotal) and mapping or loading; save = sealing, writing the generation and publishing it (G5). A test of the harness checks that the total is the sum of exactly these parts (Codex, recheck of 057, finding 5);
   - the 8 GB memory target is the peak over restore, run and save;
@@ -143,7 +143,7 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 
 ## 4. A design that would meet them (for review)
 
-- **The store:** a folder per history, with a sub-folder per stream (events, each compact kind, the compact name and givers tables, the disease log, the polity log) and a `generations/` folder (G5). Plus the registry of references (G6).
+- **The store:** a folder per history, with a sub-folder per stream (events, each compact kind, the compact name and givers tables, the disease log, the polity log) and a `generations/` folder (G5). The complete generations' manifests are the only record of which segments are in use (G6).
 - **Segments:** a stream is a sequence of immutable segments. Each segment holds the records sealed between two saves.
   - Events are JSON lines, as `EventStore` writes now.
   - Logs are raw arrays after a fixed header.
@@ -155,7 +155,9 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
   - mutable records (the current tick's events and spreading outbreaks) stay in memory.
 - **A save:** the G5 order (seal and flush, write the generation and flush, rename it in, replace `CURRENT`), then open new segments. The process holds the store's lock throughout (G6).
 - **A restore:** take the store's lock, read `CURRENT` (or a named generation), check that the generation's parts agree (G4's binding), check every named file's bytes and structure, map the segments, and open new segments on the generation's branch.
-- **Event lines** in sealed segments are framed as `number<TAB>kind code<TAB>event JSON`, so the structural check reads the number and kind without parsing the event.
+- **Event lines** in sealed segments are framed as `number<TAB>kind code<TAB>event JSON`, so the structural check reads the number and kind without parsing the event. **Each fact is stored once** (Codex, second recheck of 057): the event's `id` and `kind` live only in the frame, and the stored JSON holds the rest of the event without them. The reader rebuilds the event from the frame and the JSON, with its keys in the order `World.event` writes them (`id`, `t`, `kind`, then the rest), so the event read back is identical to the one written, down to its JSON bytes. The frame and the event cannot disagree, because nothing else states the number or kind.
+  - When sealing, the writer requires each event's `id` to equal its number and its keys to begin `id`, `t`, `kind`; any other event is an error at sealing.
+  - When reading, a stored JSON that still holds `id` or `kind` is a format error naming the line.
 - **Disk:** segments are raw, so they can be mapped and read by offset. That is about 26 GB of streams plus indexes (about 0.44 GB for 43.8 million event offsets and kind codes) at year 13,689, against a compressed archive of 7.7 GB today. The first measurement (section 6, question 1) decides whether raw storage fits a runner's disk at the highest point of a stage. That point includes the incoming prefix, download scratch, the outgoing batch and the mapped state. Compression in transport (artifact zip) is measured separately.
 
 ## 5. Tests
@@ -169,7 +171,7 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
    - a crash at publication followed by clean-up before any restore, and clean-up attempted while a save holds the lock (refused).
 
    Each leaves a current generation that restores and continues to the same result as an uninterrupted run.
-5. **Tampering:** a missing, short, longer, changed or swapped segment, index, name table or givers table; a manifest from another history; a manifest from another branch at the same tick with both branches' files present; an index whose entries point at each other's records, written and hashed as if valid. Each stops the restore with an error naming it.
+5. **Tampering:** a missing, short, longer, changed or swapped segment, index, name table or givers table; a manifest from another history; a manifest from another branch at the same tick with both branches' files present; an index whose entries point at each other's records, written and hashed as if valid; an event line whose stored JSON repeats an `id` or `kind` (for example frame `0, flood` with JSON saying war 1), hashed as if valid. Each stops the restore or the read with an error naming it. And a round trip: every event read back equals the one written, byte for byte as JSON.
 6. **Branching:** the G6 sequence, with clean-up run in between.
 7. **Sealing:** forced small limits with real systems (hazards and disease casualties, conflict outcomes and raid removal, outbreaks restored mid-spread and ended later). No update is lost, and a write into a sealed record raises an error, through indexing, iteration and slices, into `data` and `causes`.
 8. **The polity fold:** across segment boundaries, with rows of the earlier width, saved summaries, and reader indexes as now.
