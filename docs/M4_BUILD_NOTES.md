@@ -1654,3 +1654,17 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 | Disease | 4.2% |
 
   `technology._settled` is a single function taking an eighth of the time, mostly in its own body: the first candidate for vectorising.
+
+**The year-9,103 window again, on the corrected harness (14 December 2026)** (bench-time run 49254281346, harness `b268db5`, re-summarised with the summary at `d3c484d`; all checks passed). These figures replace the trial's provisional I/O and memory figures. Parameter values are tunable starting values.
+- **Speed:** median 40.8 s a simulated year (runs 32.9, 40.8 and 50.4; profiled 55.7, not counted). This is consistent with the trial's 38.6, given the same spread between processors.
+- **Restore** from a cold file cache: 191–199 s (planet 2–3 s, archive 1.8 GB).
+- **Save** timed as the worker saves (archive, sidecar with hash, renames): 160–287 s.
+- **Restore + save:** median 408 s, against a target of 300 s.
+- **Memory**, each interval's own peak, with every reset checked:
+  - restore 6.74 GB;
+  - run 7.18 GB;
+  - save 7.30 GB;
+  - target peak 7.30 GB, within 8 GB at this size;
+  - replay verification afterwards 7.56 GB, reported apart.
+- **Exact replay:** all four runs, the profiled one included, ended in the same digest, probe, complete-history and explanation hashes. Each saved world reopened to the same state.
+- **Not a baseline:** these fingerprints are format 1 (the polity log hashed by rows). The replay baseline comes from a run of the current harness on the chain's three fixtures.
