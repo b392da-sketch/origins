@@ -72,3 +72,18 @@ All three remaining findings were confirmed and fixed. The rerun (49254281346, h
 3. **Baseline publication and converted fixtures: confirmed.**
    - `--write-baseline` writes nothing when any check failed, so the workflow's artifact then has no baseline file. Tested through the command line.
    - A converted fixture is matched to its original's baseline only through `--conversion`, a map from the new bundle's identity to the original's taken from the reviewed conversion manifest. Without it, a converted fixture has no baseline and fails. Tested both ways. The manifest itself belongs to the conversion step and its review.
+
+## After Codex's second recheck (cae4dc5)
+
+All three confirmed and fixed.
+
+1. **Partial timings: confirmed.** Codex's partial result raised `KeyError('after')` in the summary.
+   - The timing jobs now upload their output folder even when a step fails, so a run whose verification fails still leaves its timings.
+   - The summary sets partial results aside before any fingerprint is read. It reports how many runs were "measured but not verified" and fails the set, so no baseline is written from it. Timed rows from the complete runs are still shown.
+   - Tested on Codex's shape.
+2. **Fingerprint format: confirmed.** `b268db5` hashed the polity log's rows; the current harness hashes its arrays.
+   - Fingerprints now carry `verifier` (2 for the current format). Results without it are read as format 1.
+   - The verifier is part of the end state and of the baseline.
+   - A baseline in another format is reported as "not comparable", not as a changed history.
+   - The rerun 49254281346 will be re-summarised for its speed, I/O and memory only. Its format-1 fingerprints will not become a baseline. The baseline will come from a run of the current harness.
+3. **Conversion in the workflow: confirmed.** `bench-time.yml` takes a `conversion` input (a reviewed map in the repository) and passes it to the summary with the baseline.

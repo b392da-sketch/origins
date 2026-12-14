@@ -27,6 +27,9 @@ on:
       baseline:
         description: "A frozen baseline (path in the repository) whose end states the results must equal"
         default: ""
+      conversion:
+        description: "A reviewed conversion map (path in the repository): converted bundle to its original"
+        default: ""
 
 permissions:
   contents: read
@@ -118,10 +121,12 @@ jobs:
           P=""; [ "${{ matrix.rep }}" = profile ] && P="--profile out/profile.pstats"
           python -m gates.bench_time time /tmp/fixture out/result.json --years ${{ inputs.years }} $P
       - uses: actions/upload-artifact@v4
+        if: always()                     # partial timings too, when verification fails (second recheck of 056)
         with:
           name: time-${{ matrix.name }}-${{ matrix.rep }}
           path: out/
           retention-days: 90
+          if-no-files-found: warn
 
   summary:
     needs: [resolve, time]
@@ -139,6 +144,7 @@ jobs:
           find results -name result.json | sort
           N=$(echo '${{ needs.resolve.outputs.matrix }}' | python3 -c "import json,sys;print(len({(x['run'],x['name']) for x in json.load(sys.stdin)['include']}))")
           B=""; [ -n "${{ inputs.baseline }}" ] && B="--baseline ${{ inputs.baseline }}"
+          [ -n "${{ inputs.conversion }}" ] && B="$B --conversion ${{ inputs.conversion }}"
           python3 -m gates.bench_summary results summary.md --fixtures $N --write-baseline baseline.json $B
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

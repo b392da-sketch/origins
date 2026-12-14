@@ -132,9 +132,12 @@ def history_hashes(w):
     return {"history_sha256": h.hexdigest(), "explain_sha256": x.hexdigest(), "explained_events": ids}
 
 
+VERIFIER = 2      # the fingerprint's format: 2 hashes the polity log from its arrays (1, at b268db5, from its rows)
+
+
 def fingerprint(w, pr):
     from origins import persist
-    return {"t": int(w.t), "year": int(w.year), "people": int(w.population()), "bands": len(w.living_bands()),
+    return {"verifier": VERIFIER, "t": int(w.t), "year": int(w.year), "people": int(w.population()), "bands": len(w.living_bands()),
             "events": len(w.events), "digest": persist.digest(w),
             "probe_sha256": hashlib.sha256(json.dumps(pr, sort_keys=True, default=str).encode()).hexdigest(),
             **history_hashes(w)}

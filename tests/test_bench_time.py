@@ -21,7 +21,7 @@ def run(year=11157, spy=10.0, rs=100.0, profiled=False, key="k1", code="c", year
             "memory": {"all_reset": reset, "peak_gb": peak if reset else None,
                        "intervals_gb": {"setup": 1, "restore": 2, "run": peak, "save": 2, "after": after}},
             "restore_plus_save_s": rs, "reopen": {"same": reopen},
-            "after": {"t": ticks[1], "digest": "d", "probe_sha256": "p", "history_sha256": history,
+            "after": {"verifier": 2, "t": ticks[1], "digest": "d", "probe_sha256": "p", "history_sha256": history,
                       "explain_sha256": "x"}}
 
 
@@ -69,6 +69,22 @@ class Summary(unittest.TestCase):
         # a converted fixture, mapped by its conversion manifest to the original's baseline
         self.assertTrue(S.summarise(roster(key="conv"), baseline=base)[2])
         self.assertEqual(S.summarise(roster(key="conv"), baseline=base, conversion={"conv|s|pl": "k1|s|pl"})[2], [])
+
+    def test_partial_and_verifier_format(self):
+        rs = roster()
+        rs[3] = {k: v for k, v in rs[3].items() if k not in ("after", "reopen")}
+        rs[3]["memory"] = {"intervals_gb": {"restore": 2, "run": 3, "save": 2}, "partial": True}
+        rows, _, bad, _ = S.summarise(rs)                                    # no KeyError: reported
+        self.assertTrue(any("partial" in b for b in bad))
+        self.assertEqual(rows[0]["n"], 3)
+        _, _, _, base = S.summarise(roster())
+        old = {k: {**v, "verifier": 1} for k, v in base.items()}
+        bad = S.summarise(roster(), baseline=old)[2]
+        self.assertTrue(any("not comparable" in b for b in bad))
+        v1 = roster()
+        for r in v1:
+            del r["after"]["verifier"]                                        # results from b268db5
+        self.assertEqual(S.summarise(v1)[3]["k1|s|pl"]["verifier"], 1)
 
     def test_no_baseline_from_a_failed_set(self):
         import subprocess

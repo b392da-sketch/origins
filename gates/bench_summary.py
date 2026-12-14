@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 TARGET = {"s_per_year": 15.0, "peak_gb": 8.0, "restore_plus_save_s": 300.0, "growth_5000": 0.10}
-END = ("t", "digest", "probe_sha256", "history_sha256", "explain_sha256")
+END = ("verifier", "t", "digest", "probe_sha256", "history_sha256", "explain_sha256")   # verifier: the format
 FROZEN = ("params", "arith")                     # the model and arithmetic every run of a fixture shares
 INTERVALS = ("restore", "run", "save")           # the target's memory scope; "after" is replay verification
 
@@ -52,6 +52,13 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
     years = {}
     for key, rs in groups.items():
         y = rs[0]["fixture"]["year"]
+        part = [r for r in rs if r.get("memory", {}).get("partial") or "after" not in r]
+        if part:
+            # timings kept from a run whose verification failed: reported, never a baseline (second recheck of 056)
+            bad.append(f"fixture {y}: {len(part)} run(s) measured but not verified (partial results)")
+        rs = [r for r in rs if r not in part]
+        if not rs:
+            continue
         years.setdefault(y, []).append(key)
         timed = [r for r in rs if not r["profiled"]]
         prof = [r for r in rs if r["profiled"]]
@@ -72,7 +79,7 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
                 bad.append(f"{tag}: a run's memory intervals were not all measured ({iv})")
             if not r.get("reopen", {}).get("same"):
                 bad.append(f"{tag}: a run's saved world did not reopen to the same state")
-        ends = {tuple(r["after"][k] for k in END) for r in rs}
+        ends = {tuple(r["after"].get(k, 1 if k == "verifier" else None) for k in END) for r in rs}
         if len(ends) != 1:
             bad.append(f"{tag}: {len(rs)} runs end in {len(ends)} different states")
         end = dict(zip(END, sorted(ends)[0]))
@@ -83,8 +90,12 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
             if b is None:
                 bad.append(f"{tag}: no baseline for this input")
             else:
-                diff = [k for k in ("window", "ticks", *FROZEN, *END) if b.get(k) != base_out[key].get(k)]
-                if diff:
+                diff = [k for k in ("window", "ticks", *FROZEN, *END)
+                        if b.get(k, 1 if k == "verifier" else None) != base_out[key].get(k)]
+                if b.get("verifier", 1) != base_out[key]["verifier"]:
+                    bad.append(f"{tag}: the baseline's fingerprints are format {b.get('verifier', 1)}, these format "
+                               f"{base_out[key]['verifier']}: not comparable")
+                elif diff:
                     bad.append(f"{tag}: differs from the baseline in {', '.join(diff)}")
         if not timed:
             continue
