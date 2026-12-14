@@ -108,6 +108,15 @@ A partner drawn from the counts has no recorded parents, siblings or cousins. So
 
 ## 8. Decisions for Ben
 
+**Ben's decisions (14 December 2026):**
+1. 75 polities × 20 families;
+2. correct the kin counts and report both forms;
+3. thin descendants by chance, with chances recorded;
+4. at seats, link and record the break.
+
+Decision 5 is open.
+
+
 1. **Spread or depth, for the same budget of about 1,500 families in polities.** With an intra-cluster correlation of 0.05, the effective number of independent families (United Nations 2005 formula; ChatGPT's table) is:
 
    | Option | Polities × families | Design effect | Effective families |
