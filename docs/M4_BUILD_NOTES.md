@@ -1678,3 +1678,34 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - **Ben's decision needed:** whether ended polities, languages and places, which the approved note puts into this step, are deferred until the four main history streams are measured.
 
 **Ben, 14 December 2026:** ended polities, languages and places (and the other second-tier records) are deferred from step 2 to a later step with its own design, until the four main streams are measured.
+
+**The followed sample: ChatGPT's independent literature check compared (14 December 2026).** The Notion question "How large should a followed sample of individual families be…" was answered by ChatGPT; its report is in `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`. Claude checked each source against the real text (entries in "Origins — Sources").
+- **Verified (16):**
+  - Hammel 2005;
+  - Calderón-Bernal, Alburez-Gutierrez & Zagheni 2025 (EJP);
+  - Zhao 2001 (abstract);
+  - Zinn 2012;
+  - Zagheni 2015 (the quote);
+  - Schoeni et al. 2015 (PSID);
+  - Daw, Verdery & Margolis 2016;
+  - Fitzgerald, Gottschalk & Moffitt 1998;
+  - Thomas et al. 2012 (IFLS) with ICPSR 6706;
+  - Schonlau, Watson & Kroh 2011;
+  - Alter, Newton & Oeppen 2020;
+  - Adermon, Lindahl & Waldenström 2018;
+  - Saqalli et al. 2010;
+  - Aliaga & Ren 2006;
+  - Hancioglu & Arnold 2013;
+  - United Nations 2005 (Series F 96).
+- **Not checked, not used:** Spielauer's Modgen chapter (fetch failed); Ye et al. 2016, Namazi-Rad et al. 2014 and Zhao's 2014 seminar (no number taken from them).
+- **Corrections to ChatGPT's report:**
+  - Aliaga & Ren's optimum is about 20 **women** per cluster, not households.
+  - The DHS manual's "20-30 households per cluster" sentence could not be read. DHS's own guide gives "about 25-30 households".
+  - In Calderón-Bernal et al., the TFR bias with offspring (+21%) is only in figures and was not checked. The text gives the e0 bias with offspring as 0.9 years, and describes the 10% sample in two ways (all alive in 2022; aged 18+).
+  - Zhao 2001's "3,000 males" design is not checked (abstract only).
+  - Adermon et al.'s 1,491 with a parent present, which ChatGPT flagged as unverified, is confirmed.
+- **Agreements and new points:** recorded in `docs/SCALE_DESIGN_NOTE.md`, section 4, "Independent check". Claude's own sources (Bryant et al. 2024, Murphy 2004, Calderón-Bernal et al. on Sweden, Hammel et al. 1979, Parry & Evans 2008, Caswell 2019) do not overlap with ChatGPT's and are not contradicted by them.
+- **For Ben, at option C's build-step design:**
+  - more polities with fewer families each, for world figures;
+  - how to handle married-in spouses' missing kin;
+  - which descendants stay followed.

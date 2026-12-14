@@ -192,6 +192,26 @@ Option C is the standard survey design for this problem (clusters drawn with kno
 - **Weights:** the chance of inclusion is recorded at selection, and the design states how it carries through births (a child takes its followed parent's), marriage into the sample, migration and succession, so that world figures can be weighted; where a route has no defined chance, figures from it are reported unweighted and labelled.
 - **Precision:** the uncertainty of per-polity and world figures is estimated under the design (clusters, unequal chances, attrition), and reported with them.
 
+### Independent check (ChatGPT, 14 December 2026)
+
+ChatGPT's answer (`docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`), given without Claude's findings, was checked source by source. 16 of its sources were verified against their text, two entries were not checked and are not used, and the corrections are in "Origins — Sources" and the build notes. Its sources and Claude's do not overlap, and they do not contradict each other.
+
+**Agreement:**
+- No published work gives a validated size for a followed sample of this kind; any size is a budget, with precision measured.
+- The followed families must not form a closed marriage pool (Zinn 2012; Zagheni 2015; Hammel et al. 1979).
+- About 30 households per cluster is standard survey practice: MICS recommends 15–30, DHS takes about 25–30 (Hancioglu & Arnold 2013; DHS guide).
+- People are followed through moves, splits and collapses (Thomas et al. 2012).
+- Sampling must not change anyone's fate.
+
+**New points, for option C's build-step design (not yet decided):**
+1. **Spread versus depth.** At a fixed budget, more polities with fewer families each give more precise world figures, through the design effect 1 + ρ(b − 1) (United Nations 2005). Fewer and deeper clusters serve the study of local networks. The design should state which figures the sample is for, and may move from about 50 polities to more.
+2. **Per-polity precision is weak.** Thirty families estimate a proportion within one polity to about ±18 points. Per-polity figures from them are descriptive.
+3. **The missing half.** Spouses married in from the group bring no recorded kin, so kin counts through them undercount grandparents, aunts, uncles and cousins by about half (Daw et al. 2016). The design must either give married-in spouses' close kin compact records, or correct the counts and say so.
+4. **Keep everything.** Extinct lineages, early deaths, the childless and collateral kin all stay in the record. Genealogies that keep only surviving lines bias fertility and life expectancy heavily (Calderón-Bernal et al. 2025: about −42% and +33% with direct ancestors only; Zhao 2001).
+5. **Descendants multiply.** Following every descendant of every followed family grows without bound over millennia. The design needs a rule for which descendants stay followed, with the chance of inclusion recorded.
+6. **Founders and later cohorts apart.** New draws, when a followed polity ends or new polities arise, form separately labelled cohorts; extinct founding families are not silently replaced.
+7. **Validation against fully individual worlds.** Small worlds run with every person individual are the reference for checking the sample's figures, alongside the Caswell matrix model.
+
 ### How followed people live inside their groups
 
 A followed person is one of the group's own people, so they cannot have a separate set of births, deaths and moves (Codex, review 054, finding 3). The rule: **the group's step happens exactly as now; the followed people are then assigned their share of what happened.**
