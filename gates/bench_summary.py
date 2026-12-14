@@ -84,7 +84,7 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
             # every fingerprint is required; only the format marker has a default (third recheck of 056)
             bad.append(f"{tag}: results lack the fingerprint(s) {', '.join(missing)}")
         ends = {tuple(r["after"].get(k, 1 if k == "verifier" else None) for k in END) for r in rs}
-        if len(ends) != 1:
+        if len(ends) != 1 and not missing:      # a missing value is not a divergence (fifth recheck of 056)
             bad.append(f"{tag}: {len(rs)} runs end in {len(ends)} different states")
         if not missing:     # no candidate end state from an incomplete fixture; its error stands (fourth recheck of 056)
             end = dict(zip(END, sorted(ends, key=lambda e: tuple(map(str, e)))[0]))

@@ -111,6 +111,7 @@ class Summary(unittest.TestCase):
                                capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
             self.assertEqual(p.returncode, 1, p.stderr)
             self.assertIn("lack the fingerprint(s) history_sha256", (Path(t) / "s.md").read_text())
+            self.assertNotIn("different states", (Path(t) / "s.md").read_text())
             self.assertFalse((Path(t) / "b.json").exists())
 
     def test_conversion_needs_baseline(self):

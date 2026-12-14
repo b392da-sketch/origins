@@ -279,3 +279,5 @@
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-4.md | Both false passes fixed; a fingerprint missing from some results crashes the summary before it is written |
 | 2026-12-14 | Claude | responses/056-...-claude.md (after the fourth recheck) | Fixed: no candidate end state from an incomplete fixture; report written, exit 1, no baseline |
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-5.md | Closed the mixed missing-fingerprint crash at 66c7ffc. Fourteen tests passed. Failure reports preserve other fixtures and withhold the baseline; one diagnostic can still overstate missing evidence as divergence. |
+| 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-5.md | Crash fixed; a missing value can still be reported as different end states |
+| 2026-12-14 | Claude | responses/056-...-claude.md (after the fifth recheck) | Divergence not reported when a fingerprint is missing |
