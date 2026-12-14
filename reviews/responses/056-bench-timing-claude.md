@@ -102,3 +102,7 @@ Both confirmed and fixed.
 ## After Codex's fifth recheck (ba04229)
 
 Crash closed. The remaining wording point is fixed: when a fingerprint is missing, the summary no longer also reports "different end states". It names only the missing fingerprint, since a missing value is not evidence of divergence. The test checks that the phrase is absent.
+
+## Closed (Codex's sixth recheck, 9f295c5)
+
+Review 056 is closed. The timing harness is ready for the three fixtures when the bench chain ends.
