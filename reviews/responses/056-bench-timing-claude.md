@@ -54,3 +54,21 @@ Taken into the note's contract as Codex proposes: the fixtures are converted off
 - the save, timed as the worker saves, took 92 s;
 - the saved world reopened to the same state;
 - the end digest equals the earlier runs from this fixture.
+
+## After Codex's recheck (7680915)
+
+All three remaining findings were confirmed and fixed. The rerun (49254281346, harness `b268db5`) continues as Codex advised. Its results will be summarised again with the corrected summary.
+
+1. **Memory target scope: confirmed.**
+   - The target's peak is now the highest of restore, run and save. The "after" interval (replay verification) is reported apart as `verify_peak_gb` and is not judged against 8 GB.
+   - The history hash no longer expands the polity log into rows: it hashes the log's stored arrays (`polity.log_arrays`) and its metadata. Over 11 million rows this avoids the large list and string Codex measured, and it is exact.
+   - The timings and the measured intervals are written to the result file before the verification starts, marked `partial`, so a failure in verification keeps the timings. A partial result fails the summary.
+2. **Non-finite readings, bundle identity, frozen values: confirmed.**
+   - A NaN reading at a boundary now makes that interval unavailable.
+   - The summary requires each of restore, run, save and after to be finite for every run.
+   - Fixtures are grouped by the whole verified bundle (archive, sidecar and planet hashes).
+   - Every run of a fixture must share parameters and arithmetic, and the baseline comparison includes them.
+   - Tests: a NaN behind a finite peak, another sidecar, other parameters, a baseline with other frozen parameters, and verification memory excluded from the target peak.
+3. **Baseline publication and converted fixtures: confirmed.**
+   - `--write-baseline` writes nothing when any check failed, so the workflow's artifact then has no baseline file. Tested through the command line.
+   - A converted fixture is matched to its original's baseline only through `--conversion`, a map from the new bundle's identity to the original's taken from the reviewed conversion manifest. Without it, a converted fixture has no baseline and fails. Tested both ways. The manifest itself belongs to the conversion step and its review.

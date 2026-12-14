@@ -12,13 +12,14 @@ from gates import bench_check, bench_summary as S, bench_time as T
 
 
 def run(year=11157, spy=10.0, rs=100.0, profiled=False, key="k1", code="c", years=20, ticks=(1, 81),
-        reset=True, reopen=True, history="h", peak=3.0):
-    return {"fixture": {"year": year, "input_sha256": {"w4_s9.zip": key}}, "profiled": profiled, "code": code,
-            "years": years, "env": {"cpu": "x", "params": "p", "arith": "a"},
+        reset=True, reopen=True, history="h", peak=3.0, sidecar="s", params="p", after=1.0):
+    return {"fixture": {"year": year, "input_sha256": {"w4_s9.zip": key, "w4_s9.json": sidecar,
+                                                       "w4_s9.planet": "pl"}},
+            "profiled": profiled, "code": code, "years": years, "env": {"cpu": "x", "params": params, "arith": "a"},
             "world": {"bands": 49000, "people": 6_000_000, "events": 1},
             "run": {"s_per_year_mean": spy, "ticks": list(ticks)},
             "memory": {"all_reset": reset, "peak_gb": peak if reset else None,
-                       "intervals_gb": {"setup": 1, "restore": 2, "run": peak, "save": 2, "after": 1}},
+                       "intervals_gb": {"setup": 1, "restore": 2, "run": peak, "save": 2, "after": after}},
             "restore_plus_save_s": rs, "reopen": {"same": reopen},
             "after": {"t": ticks[1], "digest": "d", "probe_sha256": "p", "history_sha256": history,
                       "explain_sha256": "x"}}
@@ -34,7 +35,11 @@ class Summary(unittest.TestCase):
         r = rows[0]
         self.assertEqual((r["n"], r["s_per_year"], r["restore_plus_save_s"]), (3, 12, 100))
         self.assertEqual(bad, [])
-        self.assertEqual(base["k1"]["history_sha256"], "h")
+        self.assertEqual(base["k1|s|pl"]["history_sha256"], "h")
+        self.assertEqual(rows[0]["peak_gb"], 3.0)
+        rs = roster()
+        rs[0]["memory"]["intervals_gb"]["after"] = 50.0                     # verification is outside the target
+        self.assertEqual(S.summarise(rs)[0][0]["peak_gb"], 3.0)
 
     def test_failures(self):
         cases = {
@@ -46,6 +51,9 @@ class Summary(unittest.TestCase):
             "reopen": roster()[:3] + [run(profiled=True, reopen=False)],
             "history": roster()[:3] + [run(profiled=True, history="other")],
             "two inputs one year": roster() + roster(key="k2"),
+            "nan interval": roster()[:3] + [run(profiled=True, after=float("nan"))],
+            "other sidecar": roster()[:3] + [run(profiled=True, sidecar="s2")],
+            "other params": roster()[:3] + [run(profiled=True, params="p2")],
         }
         for name, runs in cases.items():
             self.assertTrue(S.summarise(runs)[2], name)
@@ -56,6 +64,25 @@ class Summary(unittest.TestCase):
         self.assertEqual(S.summarise(roster(), baseline=base)[2], [])
         self.assertTrue(S.summarise(roster(history="changed"), baseline=base)[2])
         self.assertTrue(S.summarise(roster(key="k9"), baseline=base)[2])           # no baseline for the input
+        b2 = {"k1|s|pl": {**base["k1|s|pl"], "params": "other"}}
+        self.assertTrue(S.summarise(roster(), baseline=b2)[2])                    # frozen parameters differ
+        # a converted fixture, mapped by its conversion manifest to the original's baseline
+        self.assertTrue(S.summarise(roster(key="conv"), baseline=base)[2])
+        self.assertEqual(S.summarise(roster(key="conv"), baseline=base, conversion={"conv|s|pl": "k1|s|pl"})[2], [])
+
+    def test_no_baseline_from_a_failed_set(self):
+        import subprocess
+        import sys
+        with TemporaryDirectory() as t:
+            for i, r in enumerate(roster()[:2]):
+                d = Path(t) / "res" / str(i)
+                d.mkdir(parents=True)
+                (d / "result.json").write_text(json.dumps(r))
+            p = subprocess.run([sys.executable, "-m", "gates.bench_summary", str(Path(t) / "res"),
+                                str(Path(t) / "s.md"), "--write-baseline", str(Path(t) / "b.json")],
+                               capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+            self.assertEqual(p.returncode, 1)
+            self.assertFalse((Path(t) / "b.json").exists())
 
     def test_growth_projection(self):
         rs = roster(year=11157) + roster(year=13689, key="k2")
@@ -84,7 +111,16 @@ class Harness(unittest.TestCase):
             out = p.finish()
         self.assertEqual(out["intervals_gb"], {"setup": None, "restore": 7.0})
         self.assertFalse(out["all_reset"])
-        self.assertEqual(out["peak_gb"], 7.0)
+        self.assertIsNone(out["peak_gb"])                                     # run and save were not measured
+
+    def test_nan_reading_is_unavailable(self):
+        vals = iter([1.0, 1.0, float("nan"), 1.0, 1.0])
+        with mock.patch.object(T, "_status", lambda key: next(vals)), \
+                mock.patch.object(Path, "write_text", lambda self, s: None):
+            p = T.Peaks()
+            p.boundary("restore")
+            p.boundary("run")
+        self.assertIsNone(p.intervals["restore"])
 
     def test_reset_refused(self):
         def refuse(self, s):

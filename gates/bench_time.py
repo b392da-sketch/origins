@@ -53,6 +53,9 @@ def _status(key):
     return float("nan")
 
 
+BENCH_INTERVALS = ("restore", "run", "save")
+
+
 class Peaks:
     """Each interval's own peak: VmHWM read at its end, then reset and checked."""
 
@@ -63,7 +66,8 @@ class Peaks:
 
     def boundary(self, next_name):
         if self.current is not None:
-            self.intervals[self.current] = round(_status("VmHWM"), 3) if self.ok else None
+            v = _status("VmHWM") if self.ok else float("nan")
+            self.intervals[self.current] = round(v, 3) if math.isfinite(v) else None   # NaN: unavailable
         try:
             Path("/proc/self/clear_refs").write_text("5")
             hwm, rss = _status("VmHWM"), _status("VmRSS")
@@ -75,9 +79,13 @@ class Peaks:
 
     def finish(self):
         self.boundary(None)
-        vals = [v for v in self.intervals.values() if v is not None]
-        return {"intervals_gb": self.intervals, "all_reset": all(v is not None for v in self.intervals.values()),
-                "peak_gb": max(vals) if vals else None}
+        bench = [self.intervals.get(k) for k in BENCH_INTERVALS]
+        return {"intervals_gb": self.intervals,
+                "all_reset": all(v is not None for v in self.intervals.values()),
+                # the target's scope: restore, run and save; "after" (replay verification) is reported apart
+                # (Codex recheck of 056, finding 1)
+                "peak_gb": max(bench) if all(v is not None for v in bench) else None,
+                "verify_peak_gb": self.intervals.get("after")}
 
 
 def _files(d: Path):
@@ -110,7 +118,12 @@ def history_hashes(w):
     for e in w.events:
         h.update(json.dumps(e, sort_keys=True, default=str).encode())
         h.update(b"\n")
-    h.update(json.dumps(polity.to_json(w, with_log=True), sort_keys=True, default=str).encode())
+    # the polity log from its stored arrays, not expanded into rows (Codex recheck of 056, finding 1)
+    h.update(json.dumps(polity.to_json(w, with_log=False), sort_keys=True, default=str).encode())
+    import numpy as np
+    for k, v in sorted(polity.log_arrays(w).items()):
+        h.update(k.encode())
+        h.update(np.ascontiguousarray(v).tobytes())
     n = len(w.events)
     ids = sorted({0, n // 4, n // 2, 3 * n // 4, n - 1}) if n else []
     x = hashlib.sha256()
@@ -143,7 +156,7 @@ def time_window(d: Path, out: Path, years: int, profile: str, reopen: bool):
     meta = json.loads((d / "w4_s9.json").read_text())
     prov = ver["provenance"]
     res = {"fixture": {"stage": prov["stage"], "year": prov["year"], "run": prov["run"], "chain": prov.get("chain"),
-                       "input_sha256": ver["input_sha256"]},
+                       "input_sha256": ver["input_sha256"], "converted_from": ver.get("converted_from")},
            "env": {**_env(), "params": g4._params_digest(), "machine": platform.machine(), "cpu": _cpu()},
            "code": os.environ.get("BENCH_CODE", ""), "years": years, "profiled": bool(profile)}
 
@@ -218,6 +231,9 @@ def time_window(d: Path, out: Path, years: int, profile: str, reopen: bool):
         res["save"] = {"s": round(t2 - t0, 2), "archive_s": round(t1 - t0, 2), "planet_and_gc_s": round(t0 - ts, 2),
                        "archive_mib": round(scp.stat().st_size / 2 ** 20, 1)}
         peaks.boundary("after")
+        res["restore_plus_save_s"] = round(res["restore"]["s"] + res["save"]["s"], 2)
+        res["memory"] = {"intervals_gb": dict(peaks.intervals), "partial": True}
+        out.write_text(json.dumps(res, indent=1))          # the timings survive a failure in the verification
         if prof:
             _dump_profile(prof, profile)
         res["after"] = fingerprint(w, pr)
@@ -236,7 +252,6 @@ def time_window(d: Path, out: Path, years: int, profile: str, reopen: bool):
     finally:
         shutil.rmtree(tmpd, ignore_errors=True)
     res["memory"] = peaks.finish()
-    res["restore_plus_save_s"] = round(res["restore"]["s"] + res["save"]["s"], 2)
     out.write_text(json.dumps(res, indent=1))
     print(f"saved in {res['save']['s']:.0f} s; memory {res['memory']}; digest {res['after']['digest']}; "
           f"reopened same: {res.get('reopen', {}).get('same')}", flush=True)

@@ -24,19 +24,29 @@ from pathlib import Path
 
 TARGET = {"s_per_year": 15.0, "peak_gb": 8.0, "restore_plus_save_s": 300.0, "growth_5000": 0.10}
 END = ("t", "digest", "probe_sha256", "history_sha256", "explain_sha256")
+FROZEN = ("params", "arith")                     # the model and arithmetic every run of a fixture shares
+INTERVALS = ("restore", "run", "save")           # the target's memory scope; "after" is replay verification
+
+
+def input_key(r):
+    """A fixture's identity: the whole verified bundle (archive, sidecar, planet), not the archive alone."""
+    s = r["fixture"]["input_sha256"]
+    return "|".join(s[f] for f in ("w4_s9.zip", "w4_s9.json", "w4_s9.planet"))
 
 
 def load(folder):
     return [json.loads(p.read_text()) for p in sorted(Path(folder).rglob("result.json"))]
 
 
-def summarise(runs, expect=(3, 1), fixtures=None, baseline=None):
+def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None):
+    """conversion: {new input key: original input key}, from a reviewed fixture conversion's manifest, so that a
+    converted fixture is compared with its original's frozen baseline (Codex recheck of 056, finding 3)."""
     bad, rows, base_out = [], [], {}
     if not runs:
         bad.append("no results")
     groups = {}
     for r in runs:
-        groups.setdefault(r["fixture"]["input_sha256"]["w4_s9.zip"], []).append(r)
+        groups.setdefault(input_key(r), []).append(r)
     if fixtures is not None and len(groups) != fixtures:
         bad.append(f"{len(groups)} fixtures, {fixtures} expected")
     years = {}
@@ -49,13 +59,17 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None):
         if (len(timed), len(prof)) != tuple(expect):
             bad.append(f"{tag}: {len(timed)} timed and {len(prof)} profiled runs, {expect[0]} and {expect[1]} expected")
         for field, vals in (("code", {r["code"] for r in rs}), ("window", {r["years"] for r in rs}),
-                            ("ticks", {tuple(r["run"]["ticks"]) for r in rs})):
+                            ("ticks", {tuple(r["run"]["ticks"]) for r in rs}),
+                            *((f, {r["env"].get(f) for r in rs}) for f in FROZEN)):
             if len(vals) != 1:
                 bad.append(f"{tag}: runs differ in {field}: {sorted(map(str, vals))}")
         for r in rs:
             m = r.get("memory", {})
-            if not m.get("all_reset") or m.get("peak_gb") is None or not math.isfinite(m["peak_gb"]):
-                bad.append(f"{tag}: a run's memory intervals were not all measured ({m.get('intervals_gb')})")
+            iv = m.get("intervals_gb", {})
+            ok = not m.get("partial") and m.get("all_reset") and all(
+                isinstance(iv.get(k), (int, float)) and math.isfinite(iv[k]) for k in (*INTERVALS, "after"))
+            if not ok:
+                bad.append(f"{tag}: a run's memory intervals were not all measured ({iv})")
             if not r.get("reopen", {}).get("same"):
                 bad.append(f"{tag}: a run's saved world did not reopen to the same state")
         ends = {tuple(r["after"][k] for k in END) for r in rs}
@@ -65,11 +79,11 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None):
         base_out[key] = {"year": y, "window": rs[0]["years"], "ticks": rs[0]["run"]["ticks"],
                          "params": rs[0]["env"].get("params"), "arith": rs[0]["env"].get("arith"), **end}
         if baseline is not None:
-            b = baseline.get(key)
+            b = baseline.get(key) or baseline.get((conversion or {}).get(key, ""))
             if b is None:
                 bad.append(f"{tag}: no baseline for this input")
             else:
-                diff = [k for k in ("window", "ticks", *END) if b.get(k) != base_out[key].get(k)]
+                diff = [k for k in ("window", "ticks", *FROZEN, *END) if b.get(k) != base_out[key].get(k)]
                 if diff:
                     bad.append(f"{tag}: differs from the baseline in {', '.join(diff)}")
         if not timed:
@@ -78,9 +92,10 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None):
                      "people": timed[0]["world"]["people"], "events": timed[0]["world"]["events"],
                      "s_per_year": statistics.median(r["run"]["s_per_year_mean"] for r in timed),
                      "s_per_year_runs": [r["run"]["s_per_year_mean"] for r in timed],
-                     "peak_gb": max((r["memory"].get("peak_gb") or float("nan")) for r in timed),
+                     "peak_gb": max(max(r["memory"]["intervals_gb"].get(k) or float("nan") for k in INTERVALS)
+                                    for r in timed),
                      "intervals": {k: max((r["memory"].get("intervals_gb", {}).get(k) or 0) for r in timed)
-                                   for k in ("restore", "run", "save", "after")},
+                                   for k in (*INTERVALS, "after")},
                      "restore_plus_save_s": statistics.median(r["restore_plus_save_s"] for r in timed),
                      "code": sorted({r["code"] for r in rs}), "cpus": sorted({r["env"].get("cpu", "") for r in timed})})
     for y, keys in years.items():
@@ -107,7 +122,9 @@ def fmt(rows, growth, bad):
            "the people shown below (at most about 6.5 million): the figures are measured at those sizes; the 10-million "
            "figure is not measured here. Restore is from a cold file cache; save is timed as the gate's worker saves.",
            "",
-           "| Fixture year | People | Bands | Events | Runs | s a year (median; runs) | Peak GB (restore/run/save/after)"
+           "Peak memory is the highest of restore, run and save; the replay verification afterwards is shown apart and is "
+           "not part of the target.", "",
+           "| Fixture year | People | Bands | Events | Runs | s a year (median; runs) | Peak GB (restore/run/save; verification)"
            " | Restore + save s | Meets |",
            "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
@@ -116,7 +133,7 @@ def fmt(rows, growth, bad):
                  r["restore_plus_save_s"] <= TARGET["restore_plus_save_s"]]
         out.append(f"| {r['year']:,} | {r['people']:,} | {r['bands']:,} | {r['events']:,} | {r['n']} | "
                    f"{r['s_per_year']:.2f}; {', '.join(f'{x:.2f}' for x in r['s_per_year_runs'])} | "
-                   f"{r['peak_gb']:.2f} ({iv['restore']:.2f}/{iv['run']:.2f}/{iv['save']:.2f}/{iv['after']:.2f}) | "
+                   f"{r['peak_gb']:.2f} ({iv['restore']:.2f}/{iv['run']:.2f}/{iv['save']:.2f}; {iv['after']:.2f}) | "
                    f"{r['restore_plus_save_s']:.0f} | speed {'yes' if meets[0] else 'no'}, memory "
                    f"{'yes' if meets[1] else 'no'}, restore+save {'yes' if meets[2] else 'no'} |")
     out.append("")
@@ -150,12 +167,15 @@ if __name__ == "__main__":
     ap.add_argument("--fixtures", type=int, default=None)
     ap.add_argument("--baseline", default="")
     ap.add_argument("--write-baseline", default="")
+    ap.add_argument("--conversion", default="", help="a reviewed conversion manifest: {new input key: original}")
     a = ap.parse_args()
     base = json.loads(Path(a.baseline).read_text()) if a.baseline else None
-    rows, growth, bad, out = summarise(load(a.results), tuple(int(x) for x in a.expect.split(",")), a.fixtures, base)
+    conv = json.loads(Path(a.conversion).read_text()) if a.conversion else None
+    rows, growth, bad, out = summarise(load(a.results), tuple(int(x) for x in a.expect.split(",")), a.fixtures, base,
+                                       conv)
     text = fmt(rows, growth, bad)
     Path(a.summary).write_text(text)
-    if a.write_baseline:
+    if a.write_baseline and not bad:                 # only a validated result set can become a baseline (finding 3)
         Path(a.write_baseline).write_text(json.dumps(out, indent=1))
     print(text)
     sys.exit(1 if bad else 0)
