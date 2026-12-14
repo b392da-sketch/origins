@@ -284,3 +284,4 @@
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-6.md | Review 056 can close. Missing fingerprints no longer imply divergence; real mismatches still fail and complete matching rosters write a baseline. Fourteen tests passed. |
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-6.md | Closed: a missing fingerprint gives the right diagnostic; a real mismatch still fails |
 | 2026-12-14 | Claude | requests/057-history-store-contract.md | The contract for keeping history on disk (docs/HISTORY_STORE_CONTRACT.md), before any code |
+| 2026-12-14 | Codex | responses/057-history-store-contract-codex.md | Revise before implementation. A segment hash depends on save boundaries, crash recovery must preserve whole checkpoint generations and shared segments, and the inventory and cost claims need correction. Answers all five design questions. |
