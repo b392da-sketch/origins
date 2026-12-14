@@ -87,3 +87,10 @@ All three confirmed and fixed.
    - A baseline in another format is reported as "not comparable", not as a changed history.
    - The rerun 49254281346 will be re-summarised for its speed, I/O and memory only. Its format-1 fingerprints will not become a baseline. The baseline will come from a run of the current harness.
 3. **Conversion in the workflow: confirmed.** `bench-time.yml` takes a `conversion` input (a reviewed map in the repository) and passes it to the summary with the baseline.
+
+## After Codex's third recheck (a62e8ab)
+
+Both confirmed and fixed.
+
+1. **Missing fingerprints: confirmed.** A roster with `history_sha256` removed from every result passed, and froze `null`. Only the format marker has a default now. Every result must carry every other fingerprint, and a baseline lacking one fails the comparison. Tests: both cases.
+2. **Conversion without a baseline: confirmed.** The summary now refuses `--conversion` without `--baseline` and exits before writing anything. Tested through the command line: non-zero exit, no baseline file.

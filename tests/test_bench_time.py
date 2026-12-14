@@ -86,6 +86,32 @@ class Summary(unittest.TestCase):
             del r["after"]["verifier"]                                        # results from b268db5
         self.assertEqual(S.summarise(v1)[3]["k1|s|pl"]["verifier"], 1)
 
+    def test_missing_fingerprint(self):
+        rs = roster()
+        for r in rs:
+            del r["after"]["history_sha256"]
+        rows, _, bad, _ = S.summarise(rs)
+        self.assertTrue(any("lack the fingerprint" in b for b in bad))
+        _, _, _, base = S.summarise(roster())
+        hole = {k: {**v, "digest": None} for k, v in base.items()}
+        self.assertTrue(any("baseline lacks" in b for b in S.summarise(roster(), baseline=hole)[2]))
+
+    def test_conversion_needs_baseline(self):
+        import subprocess
+        import sys
+        with TemporaryDirectory() as t:
+            for i, r in enumerate(roster(key="conv")):
+                d = Path(t) / "res" / str(i)
+                d.mkdir(parents=True)
+                (d / "result.json").write_text(json.dumps(r))
+            (Path(t) / "map.json").write_text(json.dumps({"conv|s|pl": "k1|s|pl"}))
+            p = subprocess.run([sys.executable, "-m", "gates.bench_summary", str(Path(t) / "res"),
+                                str(Path(t) / "s.md"), "--conversion", str(Path(t) / "map.json"),
+                                "--write-baseline", str(Path(t) / "b.json")],
+                               capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+            self.assertNotEqual(p.returncode, 0)
+            self.assertFalse((Path(t) / "b.json").exists())
+
     def test_no_baseline_from_a_failed_set(self):
         import subprocess
         import sys

@@ -79,6 +79,10 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
                 bad.append(f"{tag}: a run's memory intervals were not all measured ({iv})")
             if not r.get("reopen", {}).get("same"):
                 bad.append(f"{tag}: a run's saved world did not reopen to the same state")
+        missing = sorted({k for r in rs for k in END if k != "verifier" and r["after"].get(k) in (None, "")})
+        if missing:
+            # every fingerprint is required; only the format marker has a default (third recheck of 056)
+            bad.append(f"{tag}: results lack the fingerprint(s) {', '.join(missing)}")
         ends = {tuple(r["after"].get(k, 1 if k == "verifier" else None) for k in END) for r in rs}
         if len(ends) != 1:
             bad.append(f"{tag}: {len(rs)} runs end in {len(ends)} different states")
@@ -89,6 +93,8 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
             b = baseline.get(key) or baseline.get((conversion or {}).get(key, ""))
             if b is None:
                 bad.append(f"{tag}: no baseline for this input")
+            elif any(b.get(k) in (None, "") for k in END if k != "verifier"):
+                bad.append(f"{tag}: the baseline lacks fingerprints")
             else:
                 diff = [k for k in ("window", "ticks", *FROZEN, *END)
                         if b.get(k, 1 if k == "verifier" else None) != base_out[key].get(k)]
@@ -181,6 +187,9 @@ if __name__ == "__main__":
     ap.add_argument("--conversion", default="", help="a reviewed conversion manifest: {new input key: original}")
     a = ap.parse_args()
     base = json.loads(Path(a.baseline).read_text()) if a.baseline else None
+    if a.conversion and not a.baseline:
+        # a converted fixture is checked against its original's baseline, or not at all (third recheck of 056)
+        sys.exit("--conversion needs --baseline: a converted fixture must be compared with its original")
     conv = json.loads(Path(a.conversion).read_text()) if a.conversion else None
     rows, growth, bad, out = summarise(load(a.results), tuple(int(x) for x in a.expect.split(",")), a.fixtures, base,
                                        conv)
