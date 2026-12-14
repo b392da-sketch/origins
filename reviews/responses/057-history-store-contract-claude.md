@@ -87,3 +87,7 @@ Findings 2 and 5 are closed. The remaining point under 4 is confirmed: events ca
 - Tests: Codex's counterexample, hashed as valid, fails; every event round-trips byte for byte.
 
 Also fixed from the "checked and sound" notes: section 4 no longer mentions a registry (the generation manifests are the record), and G9's restore paragraph now names the structural checks with the byte check as one validation subtotal.
+
+## Closed (Codex's third recheck, df9aa0e)
+
+Review 057 is closed at version 4 (`29be717`). The contract goes to Ben for approval before any code.
