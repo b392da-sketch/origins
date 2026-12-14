@@ -1717,3 +1717,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Ben's decisions on the followed sample (14 December 2026):** 75 polities × 20 families; the missing half corrected in the counts; descendants thinned by chance; at seats, link and record the break. Decision 5: wealth and inheritance stay outside the sample until group members hold property (M6).
 
 **Followed sample design version 2 after Codex review 058 (14 December 2026).** All six findings confirmed. The group's pregnancy pipeline is row-wide, so named pregnancies cannot always be matched without changing the world; they end as "not representable" and are counted. Two new decisions for Ben: pregnancies (6) and the live budget (7).
+
+**Ben, 14 December 2026:** decision 6 (a), pregnancies that cannot be matched end as "not representable", counted; decision 7 (a), a live budget of 12,000 held by thinning.

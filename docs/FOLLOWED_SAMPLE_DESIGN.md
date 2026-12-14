@@ -1,6 +1,6 @@
 # The followed sample: design (option C)
 
-**Claude, 14 December 2026. Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. Version 2 asks him two more, raised by the review. Nothing is built until they are decided and Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
+**Claude, 14 December 2026. Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
 
 Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") is answered point by point here.
 
@@ -188,7 +188,7 @@ Each step is reviewed by Codex before the next.
 4. at seats, link and record the break (now without replacement, with returns to the counts at a fold, section 2);
 5. wealth, property and inheritance stay outside the sample until group members hold property (M6).
 
-**Raised by review 058, for Ben:**
+**Raised by review 058; Ben decided both on 14 December 2026, choosing (a) in each:**
 
 6. **Pregnancies the counts cannot match:**
    - **(a) Recommended:** end them in the record as "not representable", measure how often it happens, and report it. The world is unchanged.
