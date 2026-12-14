@@ -27,3 +27,21 @@
 - **Question 5, missing family life:** taken into section 1. Unions form within a band in group mode. Separation, residence, fosterage, adoption, caregiving and cross-household siblings are not modelled. Left truncation limits first-union age and completed fertility to people observed from birth.
 - **The kin correction** is validated by kin type, age, cohort and observation status against comparison (ii), with "an observed zero stays zero".
 - **Per-polity precision** is corrected to about ±22 points for 20 families.
+
+## After Codex's recheck (6f9bc2f)
+
+Findings 2, 5 and 6 are closed. The three that remain are confirmed by Codex's arithmetic (a saturated conception at age 20, eight outside women against 500 places, a refill adding 100 to 12,000), and version 3 answers them.
+
+1. **Conception.**
+   - The risk set is the women of an age not carrying a labelled pregnancy. The number going to followed women is drawn hypergeometrically and fixed before partnered women are preferred.
+   - The other conceptions are anonymous slots, with "anonymous by excess" tallied separately and never counted as an ending.
+   - At a transfer, labels are matched per due position, min(moved women, moved slots) each way, with the rest ending as "not representable". Endings remove no group slot and are not miscarriages.
+   - A maternal death gives the cause only, with no link to a delivery.
+2. **Draws and coverage.**
+   - Outside allocation never gives a region more places than eligible women. Unfilled places and uncovered regions are reported.
+   - The anchor chance's wording is corrected: π<sub>i</sub> marginally, one given the polity.
+   - The coverage gap of refill-only cohorts is real. Version 3 proposes a rotating panel instead (decision 8): every 100 years, a group of 15 polities from the whole frame plus 100 outside anchors, active for 500 years. Each group is a probability sample of its date, and contemporary estimates are made per group for its own frame.
+3. **The budget.**
+   - 12,000 is restated as a target held by feedback, not a bound.
+   - The rule is reproducible: *q* = min(1, max(0.05, (*T*/*L*)<sup>4</sup>)) per part each year. *q* never reaches 0, so 1/*q* totals stay defined.
+   - A hard limit of 15,000 postpones new rotation groups, and overshoot is reported as overshoot (decision 9).

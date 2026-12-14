@@ -1,6 +1,6 @@
 # The followed sample: design (option C)
 
-**Claude, 14 December 2026. Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
+**Claude, 14 December 2026. Version 3, revised after Codex's recheck of 058. Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
 
 Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") is answered point by point here.
 
@@ -61,8 +61,16 @@ The sample must not change anything the world does, or anything already recorded
 - a maternal death falls on an age bucket chosen apart from who delivered.
 
 The rule, which never changes the group's draws:
-- **Conception:** a followed woman not already pregnant conceives with the share the group's draw gives her age: min(conceptions at that age, women there) out of the women there, drawn hypergeometrically. Partnered followed women are drawn first within that number. A conception beyond the women at an age belongs to the row and to no one.
-- **A followed pregnancy is a label on one of the row's slots.** When a transfer, death or cap removes slots, the labelled ones go hypergeometrically with them, and a labelled woman who moves keeps her label only if a slot moved with her.
+- **Conception** (Codex, recheck of 058, finding 1):
+  - The risk set at age *a* is the *n*<sub>a</sub> − *l*<sub>a</sub> women there not carrying a labelled pregnancy (*l*<sub>a</sub> labelled), of whom *f*<sub>a</sub> are followed.
+  - Of the group's *c*<sub>a</sub> conceptions at that age, *X* go to followed women. *X* is drawn hypergeometrically: min(*c*<sub>a</sub>, *n*<sub>a</sub> − *l*<sub>a</sub>) draws from *n*<sub>a</sub> − *l*<sub>a</sub>, with *f*<sub>a</sub> marked. *X* is fixed first.
+  - Then the *X* women are chosen: partnered followed women uniformly first, then unpartnered.
+  - The other *c*<sub>a</sub> − *X* conceptions are anonymous slots of the row. The accounting tallies separately those that went to anonymous women and those beyond the risk set ("anonymous by excess"). Neither is an ending.
+- **A followed pregnancy is a label on one of the row's slots.**
+  - **At a transfer**, for each due position *d*: of the labelled women whose person draw moved them (*M*<sub>d</sub>) and the slots the group moved (*S*<sub>d</sub>), min(*M*<sub>d</sub>, *S*<sub>d</sub>) labels move, chosen uniformly among the moved women. Likewise min(*R*<sub>d</sub>, *T*<sub>d</sub>) labels stay among those who stayed (*R*<sub>d</sub> women, *T*<sub>d</sub> slots).
+  - **When deaths or the cap remove slots,** labelled slots go hypergeometrically among the row's slots at that position.
+  - **Labels left unmatched end** as "not representable". An ending removes no group slot and is not a miscarriage or a death.
+  - **A maternal death** assigns the cause "childbirth" to whoever the general rule picks in the group's chosen age bucket. It does not say that she had just delivered, and the sample records no such link.
 - **Where they cannot be matched, the pregnancy ends in the record as "not representable"** (decision 6). The woman is then not pregnant in the sample, and the slot stays with the row. The births the group delivers are exact: a followed child is born in the band where the group delivers it, to a followed mother whose labelled slot was due.
 - **The rate of "not representable" endings is measured and reported** (section 7).
 
@@ -90,13 +98,14 @@ The rule, which never changes the group's draws:
 - Systematic PPS on population among the frame's polities.
 - **Certainty units:** a polity whose size is at least the sampling interval is taken with π<sub>i</sub> = 1. The interval is recomputed on the rest until none qualifies, then the remaining places are drawn by PPS.
 - Every π<sub>i</sub> is recorded.
-- Cohorts every 500 years fill only the places that are empty (section 4).
+- Draws follow the rotation of section 4 (decision 8).
 
-**Stage 2: anchor women.** In each drawn polity, min(20, *W*) women are drawn uniformly from its *W* eligible women. Each has the chance π<sub>i</sub> · min(20, *W*)/*W*: one when all are taken.
+**Stage 2: anchor women.** In each drawn polity, min(20, *W*) women are drawn uniformly from its *W* eligible women. Each has the chance π<sub>i</sub> · min(20, *W*)/*W*. When all are taken, that is π<sub>i</sub>: one given that the polity was drawn.
 
 **The outside stratum** (the people in no tier-1+ polity):
-1. 500 anchor women a cohort (about 2,500 people) are allocated to the planet's regions in proportion to their eligible women outside polities, by largest remainder.
-2. In each region, its *n*<sub>r</sub> anchors are drawn uniformly from its *W*<sub>r</sub> eligible women, each with the chance *n*<sub>r</sub>/*W*<sub>r</sub>.
+1. The draw's anchor women are allocated to the planet's regions in proportion to their eligible women outside polities, by largest remainder, never giving a region more places than it has eligible women. Places that cannot be filled are left unfilled and reported.
+2. In each region, its *n*<sub>r</sub> anchors are drawn uniformly from its *W*<sub>r</sub> eligible women, each with the chance *n*<sub>r</sub>/*W*<sub>r</sub> (at most 1).
+3. A region with no places in a draw is reported as uncovered for that draw's estimates.
 3. Before any polity exists, the whole draw is this stratum.
 
 **Routes into the sample, and what each record holds** (Codex, review 058, finding 3). A single "chance of inclusion" is not defined for everyone, so each person records their **route**:
@@ -111,32 +120,40 @@ The rule, which never changes the group's draws:
 - **One identity per person.** A child of two followed parents, or an anchor drawn in a later cohort who is already followed, keeps one record, with every route that reached it listed. An already-followed woman drawn as an anchor counts in that cohort's anchor set, flagged.
 
 **Three kinds of estimate**, each stated with its figures:
-1. **Contemporary, cross-sectional:** from a cohort's anchors at their draw, with design weights. This is the only population-weighted kind.
+1. **Contemporary, cross-sectional:** from one rotation group's anchors at their draw date, with design weights, for the frame of that draw (the polities and regions that had a chance, with the uncovered population stated). This is the only population-weighted kind.
 2. **Founding-lineage:** what happens to the families of a cohort's anchors, weighted by the anchors' chances; descendants count within their founding family.
 3. **Conditional descendant:** among followed descendants, given who was kept. Unweighted, or with the conditional 1/*q* factor for totals over the children at risk at each draw. Labelled as conditional.
 
 **Precision** is computed for the actual design: PPS with certainty units, unequal chances, repeated cohorts, overlapping families and attrition. Cluster-robust (between-polity) variance is used; the simple design effect 1 + ρ(*b* − 1) (United Nations 2005) is only for planning.
 
-## 4. Turnover and the budget
+## 4. Rotation, turnover and the budget
 
-- **A place (slot) is the polity of selection.** It is vacated only when that polity ends. A polity that loses bands to a split, a secession or a partial conquest keeps its slot. Its families who now live elsewhere stay followed, with their current polity recorded.
-- **Families of a vacated slot become retired:** still followed while they live. The slot is filled at the next cohort.
-- **Extinct families are never replaced.** Extinction is an outcome.
-- **Cohorts are kept apart** in every analysis.
+**Rotation** (Codex, recheck of 058, finding 3; decision 8). A sample that only refills empty places gives polities already in it no chance in later draws, so no later cohort would be a probability sample of its world.
+- **The proposal:** a rotating panel, as household surveys use. Every 100 years, one rotation group is drawn from the whole frame of that date:
+  - 15 polities by stage 1 (PPS, certainty units), including polities already in the sample;
+  - 20 anchors in each by stage 2;
+  - 100 anchors from the outside stratum.
+- **Each group stays active for 500 years** (five rotations), so about 75 polity slots are active at a time.
+- **Retiring:** when a group's time ends, or its polity ends, its families become retired: still followed while they live. A polity drawn again in a new group gets new anchors there, flagged where they are already followed.
+- **What each group gives:** a probability sample of the world at its draw date. Contemporary estimates are made per group at that date; nothing in the design makes an older group represent a later world.
+- Extinct families are never replaced, and groups are kept apart in every analysis.
+- A polity that loses bands to a split, a secession or a partial conquest is still the polity of selection. Its families who now live elsewhere stay followed, with their current polity recorded.
 
-**The budget** (Codex, review 058, finding 4; decision 7). The live sample counts every followed person alive: active slots, retired families, the outside stratum, and individuals linked at seats. It is bounded as follows:
-- **Total live target:** 12,000 people. Recommended split:
-  - 75 active slots × about 100 people;
-  - about 2,500 in the outside stratum;
-  - about 2,000 shared by retired families.
-- **Thinning holds each part to its share** (section 5). Partners are always taken in, so the bound works through births: a part over its share has *q* lowered towards 0 until deaths bring it back.
-- **Operating range:** measured on the benchmark fixtures and on long test runs, reported as live followed people by part over time. If it is exceeded for more than a generation, that is reported to Ben.
+**The budget** (Codex, recheck of 058, finding 4). The live sample counts every followed person alive: active groups, retired families, the outside stratum, and individuals linked at seats.
+- **The target** is 12,000 (Ben, 14 December 2026): about 7,500 active in polities, 2,500 outside, 2,000 retired. It is a target held by feedback, not a bound: rotations and partners can add people when no births are followed. Overshoot is reported as such.
+- **The feedback rule**, reproducible: at the start of each year, for each part (each active polity slot, each outside region, the retired pool), with live count *L* and target *T*:
+
+  *q* = min(1, max(*q*<sub>min</sub>, (*T*/*L*)<sup>4</sup>)), with *q*<sub>min</sub> = 0.05.
+
+  *q* never reaches 0, so every birth at risk has a positive chance, and the conditional 1/*q* totals stay defined.
+- **A hard limit** of 15,000 live followed people: while above it, new rotation groups are postponed and recorded as postponed. Partners are still taken in, so families stay whole.
+- **Reported:** the live count by part over time, the overshoot against 12,000 (as overshoot, not breach), any postponement, and the operating range on the benchmark fixtures and long test runs.
 
 ## 5. Descendants: who stays followed
 
 Ben, 14 December 2026: thinning by chance.
 - Each child of a followed mother (or of a followed father whose partner is not followed) is followed with probability *q*.
-- *q* is set each year per part (each active slot, the retired pool, each outside region) to hold its share of the budget: 1 when under the share, lower when over.
+- *q* is set each year per part by the feedback rule of section 4, never below *q*<sub>min</sub> = 0.05.
 - The child records *q* and the risk set at that birth (section 3). As Codex shows, the product of a parent's chance and a realised *q* is not a marginal chance, and none is claimed.
 - Children not followed exist in the counts as everyone else does.
 - Partners are followed while the union lasts.
@@ -174,7 +191,7 @@ After the history store (the sample's past records belong in it):
 2. deaths in all systems, ageing and whole-band moves, with the accounting checks;
 3. conceptions, pregnancies, deliveries and partners;
 4. transfers, splits, merges, consolidation, seats and folds;
-5. the frame, the two stages, cohorts, routes, turnover, budget and thinning;
+5. the frame, the two stages, rotation, routes, turnover, budget and thinning;
 6. the comparisons of section 7, then figures for the gates and the observatory.
 
 Each step is reviewed by Codex before the next.
@@ -196,3 +213,12 @@ Each step is reviewed by Codex before the next.
 7. **The live budget:**
    - **(a) Recommended:** a total of 12,000 live followed people: about 7,500 in active slots, 2,500 outside polities and 2,000 for retired families, each held by thinning.
    - **(b)** Retired families recruit no more descendants (their *q* is 0), so their lines end within a generation: a tighter budget, but lineages through ended polities are lost.
+
+**Raised by Codex's recheck of 058, for Ben:**
+
+8. **Cohorts:**
+   - **(a) Recommended:** a rotating panel. Every 100 years, 15 polities (from the whole frame, occupied ones included) with 20 anchors each, plus 100 outside anchors; each group active for 500 years, then retired. Each group is a probability sample of the world at its date.
+   - **(b)** As in version 2: cohorts every 500 years refill only empty places. Simpler, but only the first cohort is a probability sample of its world; later ones describe vacancy-filling, not the population.
+9. **The live count:**
+   - **(a) Recommended:** 12,000 is a target held by the feedback rule (*q* never below 0.05), with a hard limit of 15,000 at which new rotation groups are postponed.
+   - **(b)** Another limit Ben prefers.
