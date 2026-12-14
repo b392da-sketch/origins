@@ -214,7 +214,7 @@ Each step is reviewed by Codex before the next.
    - **(a) Recommended:** a total of 12,000 live followed people: about 7,500 in active slots, 2,500 outside polities and 2,000 for retired families, each held by thinning.
    - **(b)** Retired families recruit no more descendants (their *q* is 0), so their lines end within a generation: a tighter budget, but lineages through ended polities are lost.
 
-**Raised by Codex's recheck of 058, for Ben:**
+**Raised by Codex's recheck of 058; Ben decided both on 14 December 2026, choosing (a) in each:**
 
 8. **Cohorts:**
    - **(a) Recommended:** a rotating panel. Every 100 years, 15 polities (from the whole frame, occupied ones included) with 20 anchors each, plus 100 outside anchors; each group active for 500 years, then retired. Each group is a probability sample of the world at its date.

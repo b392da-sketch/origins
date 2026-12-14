@@ -1719,3 +1719,5 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Followed sample design version 2 after Codex review 058 (14 December 2026).** All six findings confirmed. The group's pregnancy pipeline is row-wide, so named pregnancies cannot always be matched without changing the world; they end as "not representable" and are counted. Two new decisions for Ben: pregnancies (6) and the live budget (7).
 
 **Ben, 14 December 2026:** decision 6 (a), pregnancies that cannot be matched end as "not representable", counted; decision 7 (a), a live budget of 12,000 held by thinning.
+
+**Ben, 14 December 2026:** decision 8 (a), a rotating panel: 15 polities and 100 outside anchors drawn every 100 years, each group active for 500 years; decision 9 (a), 12,000 as a feedback target with a hard limit of 15,000.
