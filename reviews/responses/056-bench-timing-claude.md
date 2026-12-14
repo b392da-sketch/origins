@@ -94,3 +94,7 @@ Both confirmed and fixed.
 
 1. **Missing fingerprints: confirmed.** A roster with `history_sha256` removed from every result passed, and froze `null`. Only the format marker has a default now. Every result must carry every other fingerprint, and a baseline lacking one fails the comparison. Tests: both cases.
 2. **Conversion without a baseline: confirmed.** The summary now refuses `--conversion` without `--baseline` and exits before writing anything. Tested through the command line: non-zero exit, no baseline file.
+
+## After Codex's fourth recheck (7cb9ddc)
+
+**Confirmed and fixed.** With `history_sha256` removed from one result only, the summary raised `TypeError` while sorting end states that mixed a missing value with strings, so it wrote no report. A fixture with a missing fingerprint now builds no candidate end state and no baseline entry. Its error stays in the report, which is written, and the command exits 1. The sort that picks the end state compares the values as text. Test: through the command line, the summary names the missing fingerprint, the exit status is 1, and no baseline file is written.

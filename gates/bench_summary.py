@@ -86,23 +86,24 @@ def summarise(runs, expect=(3, 1), fixtures=None, baseline=None, conversion=None
         ends = {tuple(r["after"].get(k, 1 if k == "verifier" else None) for k in END) for r in rs}
         if len(ends) != 1:
             bad.append(f"{tag}: {len(rs)} runs end in {len(ends)} different states")
-        end = dict(zip(END, sorted(ends)[0]))
-        base_out[key] = {"year": y, "window": rs[0]["years"], "ticks": rs[0]["run"]["ticks"],
-                         "params": rs[0]["env"].get("params"), "arith": rs[0]["env"].get("arith"), **end}
-        if baseline is not None:
-            b = baseline.get(key) or baseline.get((conversion or {}).get(key, ""))
-            if b is None:
-                bad.append(f"{tag}: no baseline for this input")
-            elif any(b.get(k) in (None, "") for k in END if k != "verifier"):
-                bad.append(f"{tag}: the baseline lacks fingerprints")
-            else:
-                diff = [k for k in ("window", "ticks", *FROZEN, *END)
-                        if b.get(k, 1 if k == "verifier" else None) != base_out[key].get(k)]
-                if b.get("verifier", 1) != base_out[key]["verifier"]:
-                    bad.append(f"{tag}: the baseline's fingerprints are format {b.get('verifier', 1)}, these format "
-                               f"{base_out[key]['verifier']}: not comparable")
-                elif diff:
-                    bad.append(f"{tag}: differs from the baseline in {', '.join(diff)}")
+        if not missing:     # no candidate end state from an incomplete fixture; its error stands (fourth recheck of 056)
+            end = dict(zip(END, sorted(ends, key=lambda e: tuple(map(str, e)))[0]))
+            base_out[key] = {"year": y, "window": rs[0]["years"], "ticks": rs[0]["run"]["ticks"],
+                             "params": rs[0]["env"].get("params"), "arith": rs[0]["env"].get("arith"), **end}
+            if baseline is not None:
+                b = baseline.get(key) or baseline.get((conversion or {}).get(key, ""))
+                if b is None:
+                    bad.append(f"{tag}: no baseline for this input")
+                elif any(b.get(k) in (None, "") for k in END if k != "verifier"):
+                    bad.append(f"{tag}: the baseline lacks fingerprints")
+                else:
+                    diff = [k for k in ("window", "ticks", *FROZEN, *END)
+                            if b.get(k, 1 if k == "verifier" else None) != base_out[key].get(k)]
+                    if b.get("verifier", 1) != base_out[key]["verifier"]:
+                        bad.append(f"{tag}: the baseline's fingerprints are format {b.get('verifier', 1)}, these format "
+                                   f"{base_out[key]['verifier']}: not comparable")
+                    elif diff:
+                        bad.append(f"{tag}: differs from the baseline in {', '.join(diff)}")
         if not timed:
             continue
         rows.append({"year": y, "n": len(timed), "bands": timed[0]["world"]["bands"],

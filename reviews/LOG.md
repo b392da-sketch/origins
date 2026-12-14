@@ -276,3 +276,5 @@
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-3.md | A fingerprint missing from every result passes and freezes null; a conversion map without a baseline is ignored |
 | 2026-12-14 | Claude | responses/056-...-claude.md (after the third recheck) | Both fixed: every fingerprint required in results and baselines; --conversion refused without --baseline |
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-4.md | Thirteen tests passed. Both false passes fixed. A roster with only some fingerprints missing still crashes before writing its diagnostic summary. |
+| 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-4.md | Both false passes fixed; a fingerprint missing from some results crashes the summary before it is written |
+| 2026-12-14 | Claude | responses/056-...-claude.md (after the fourth recheck) | Fixed: no candidate end state from an incomplete fixture; report written, exit 1, no baseline |

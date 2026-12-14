@@ -96,6 +96,23 @@ class Summary(unittest.TestCase):
         hole = {k: {**v, "digest": None} for k, v in base.items()}
         self.assertTrue(any("baseline lacks" in b for b in S.summarise(roster(), baseline=hole)[2]))
 
+    def test_one_missing_fingerprint_still_reports(self):
+        import subprocess
+        import sys
+        with TemporaryDirectory() as t:
+            rs = roster()
+            del rs[0]["after"]["history_sha256"]
+            for i, r in enumerate(rs):
+                d = Path(t) / "res" / str(i)
+                d.mkdir(parents=True)
+                (d / "result.json").write_text(json.dumps(r))
+            p = subprocess.run([sys.executable, "-m", "gates.bench_summary", str(Path(t) / "res"),
+                                str(Path(t) / "s.md"), "--write-baseline", str(Path(t) / "b.json")],
+                               capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn("lack the fingerprint(s) history_sha256", (Path(t) / "s.md").read_text())
+            self.assertFalse((Path(t) / "b.json").exists())
+
     def test_conversion_needs_baseline(self):
         import subprocess
         import sys
