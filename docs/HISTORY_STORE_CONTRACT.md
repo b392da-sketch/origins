@@ -1,6 +1,6 @@
 # History on disk: the contract
 
-**Claude, 14 December 2026. Version 2, revised after Codex's review 057 (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). For Codex's recheck and Ben's approval.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
+**Claude, 14 December 2026. Version 3, revised after Codex's review 057 and its recheck (`reviews/responses/057-history-store-contract-codex.md`; answer in `057-history-store-contract-claude.md`). For Codex's recheck and Ben's approval.** Step 2 of the speed work Ben approved on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 3, step 2). The note requires a contract that is written and reviewed before any code. This is that contract. It says what the change must guarantee and sketches a design that would meet it; the design is open to review, the guarantees are not. Ben agreed on 14 December 2026 that `persist.digest` stays unchanged and a separate whole-history check is added (G7).
 
 ## 1. What history is, and what it costs now
 
@@ -53,14 +53,21 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 - **Cross-checks at restore:**
   - every compact row's name and givers references fall within those tables' lengths;
   - `after` is no greater than the event count at the row's position, and `order` increases;
-  - the event index covers every event number once;
+  - the event index covers every event number once, and **each entry resolves to its own record**: every sealed event line carries its event number and kind code before the event itself (a store framing, not part of the event), and the check reads them, so an index whose entries point at each other's records fails even when it was hashed after it was written;
   - the late-sealed table points only at outbreaks;
   - the polity fold offset is within the polity rows.
 - **Every restore checks every byte** of every named file against its hash, as a streaming read (no copy kept in memory), including same-machine resumes: a sealed file can change in place without changing length (Codex, review 057, question 3). A weaker check would need Ben's approval.
-- **A failure** (missing, short, longer, changed, swapped or inconsistent file) stops the restore with an error naming the file.
+- **Binding a generation together** (Codex, recheck of 057, finding 4): each generation has an identity (its history's identity, its branch, its own number and its parent's). A `GENERATION.json` file records that identity and the SHA-256 of the archive, the sidecar, the planet and the manifest. The archive and the manifest each record the identity too, and `CURRENT` names the generation and the hash of its `GENERATION.json`. A restore requires all of them to agree, so a manifest from another branch at the same tick, with valid files of its own, is refused.
+- **A failure** (missing, short, longer, changed, swapped, inconsistent or mismatched file) stops the restore with an error naming the file.
 
 **G5. Publishing a checkpoint, and crashes.**
-- **A generation is one folder** holding everything a resume reads: the living-world archive, the sidecar with the probe and its hash, the saved planet, and the manifest. It is written in full under a temporary name, its files and the folder flushed to disk, and then made current by one atomic step: renaming the generation into place and replacing a small `CURRENT` pointer file, itself written then renamed, with the folder flushed. That rename of `CURRENT` is the commit point.
+- **A generation is one folder** holding everything a resume reads: the living-world archive, the sidecar with the probe and its hash, the saved planet, the manifest and `GENERATION.json`. The manifest is the generation's list of references, so a generation protects its segments from the moment it is visible.
+- **The order of a save** (Codex, recheck of 057, finding 2):
+  1. Seal the open segments, flush each file, and flush the folders that hold them.
+  2. Write the generation under a temporary name, flush its files and its folder.
+  3. Rename it into `generations/` and flush that folder.
+  4. Write the new `CURRENT` under a temporary name, flush it, rename it over the old one, and flush its folder. That last rename is the commit point.
+- **After a power loss** at any point, the `CURRENT` that survives names a complete generation, whose files are all durable: everything it names was flushed before it.
 - **Before the commit point,** the previous generation stays current and complete. This removes today's window between the archive's rename and the sidecar's, in which a killed worker leaves a pair it refuses (Codex, review 057, finding 2).
 - **Covered:** the process killed at any point, and the machine or file system failing at any point (hence the flushes).
 - **The observatory's named saves and autosave backups** use the same generations, so a backup rotation never leaves no loadable save.
@@ -68,8 +75,11 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 **G6. Nothing that any retained checkpoint needs is moved, cut or overwritten.**
 - **Segments never change** once sealed, and segments are never cut back.
 - **Branching:** restoring an earlier checkpoint and continuing starts a new branch. It uses the sealed segments up to that checkpoint and writes its own new ones.
-- **A registry of references:** the store keeps a registry of every retained generation, named save, autosave backup and branch, with the segments each names.
-- **Restore never moves or deletes anything.** Removing unreferenced segments is a separate, explicit command that reads the whole registry first; an unfinished segment left by a crash is unreferenced by definition.
+- **The references are the generations themselves.** There is no separate registry to fall out of step: the protected set is the union of the manifests of every complete generation in `generations/` (named saves and autosave backups are generations too). A generation that is visible is protected; a temporary one being written is not complete, and is never read.
+- **Restore never moves or deletes anything.** Removing unreferenced segments is a separate, explicit command:
+  - It takes the store's lock exclusively. Every process that writes to a store (a running world, a save) holds that lock for as long as it has open segments, so clean-up cannot run during a save or while any world is running on the store.
+  - The lock is a file created exclusively and holding its owner's process number, which works on Windows and Linux. A lock left by a crashed process is reported and removed only by hand.
+  - Under the lock, it reads every complete generation's manifest, and removes only files that none names. An unfinished segment or temporary generation left by a crash is unreferenced, and goes.
 - **The test:** save A, then B; restore A; save C on a branch; run the clean-up; then restore B and C. Both continue to their own correct histories, and no file of B's or C's changed.
 
 **G7. Two separate checks of history: integrity and content.**
@@ -103,7 +113,7 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
   Each of these is reported with its size in the benchmark, so its growth is seen rather than assumed.
 - **Restore:** opens and maps; it does not decode or rebuild sealed history. Its byte check (G4) reads every stored byte once, so it grows with history at the speed of a disk read, and is timed separately.
 - **Benchmark targets:**
-  - the 300 s restore-plus-save target includes the byte check and the publication;
+  - the 300 s restore-plus-save target counts every part once: restore = opening, validation (byte hashes and structural checks, reported as its own subtotal) and mapping or loading; save = sealing, writing the generation and publishing it (G5). A test of the harness checks that the total is the sum of exactly these parts (Codex, recheck of 057, finding 5);
   - the 8 GB memory target is the peak over restore, run and save;
   - transfer between runners and the replay verification afterwards are reported separately.
 - **The benchmark summary** records each target as met or missed in its exit status, as well as in its table, so a performance miss is a recorded miss even when replay passes (Codex, review 057, finding 5).
@@ -112,7 +122,7 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 **G10. Moving between machines.**
 - **Each gate stage** uploads its new segments once, as an immutable batch, with a generation that names, by artifact and file, every segment of its prefix.
 - **Batches are kept** for as long as any checkpoint or branch that names them. The gate workflow stops deleting a predecessor's artifact once the next stage has published; a run's batches are removed only when the run ends.
-- **A fresh runner** downloads the whole prefix and checks it by G4. Download, upload and the check are timed separately from restore and save.
+- **A fresh runner** downloads the whole prefix, then restores it, which checks it by G4. Download and upload are timed separately, outside the restore-plus-save total; the check is part of the restore (G9), not of the transfer.
 - **Tests:** a fresh-runner restore from a multi-stage prefix, and the same with one ancestor batch missing, which must stop with an error naming it.
 - **A hosted trial** measures transfer time, storage and limits at gate concurrency before a gate uses it.
 
@@ -143,12 +153,9 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
   - logs append to their open segments, mapped as `spill.py` maps them now;
   - running hashes are kept as bytes are written;
   - mutable records (the current tick's events and spreading outbreaks) stay in memory.
-- **A save:**
-  1. Flush and seal the open segments.
-  2. Write the generation (living world, mutable records, fold offsets and summaries, manifest) under a temporary name and flush it.
-  3. Commit it (G5).
-  4. Open new segments.
-- **A restore:** read `CURRENT` (or a named generation), check every named file (G4), map the segments, and open new segments on the generation's branch.
+- **A save:** the G5 order (seal and flush, write the generation and flush, rename it in, replace `CURRENT`), then open new segments. The process holds the store's lock throughout (G6).
+- **A restore:** take the store's lock, read `CURRENT` (or a named generation), check that the generation's parts agree (G4's binding), check every named file's bytes and structure, map the segments, and open new segments on the generation's branch.
+- **Event lines** in sealed segments are framed as `number<TAB>kind code<TAB>event JSON`, so the structural check reads the number and kind without parsing the event.
 - **Disk:** segments are raw, so they can be mapped and read by offset. That is about 26 GB of streams plus indexes (about 0.44 GB for 43.8 million event offsets and kind codes) at year 13,689, against a compressed archive of 7.7 GB today. The first measurement (section 6, question 1) decides whether raw storage fits a runner's disk at the highest point of a stage. That point includes the incoming prefix, download scratch, the outgoing batch and the mapped state. Compression in transport (artifact zip) is measured separately.
 
 ## 5. Tests
@@ -158,17 +165,18 @@ The gate's existing resume checks (identity, arm, arithmetic, parameters, archiv
 3. **Content changes:** changing any old record, including an ended outbreak and a compact row's giver reference, changes the whole-history digest.
 4. **Crashes:**
    - the process killed while writing a segment, while writing the generation, between its files' renames and just before and just after `CURRENT` is replaced;
-   - a simulated loss of unflushed writes.
+   - a simulated loss of unflushed file and folder updates (power loss), after which `CURRENT` names a complete generation;
+   - a crash at publication followed by clean-up before any restore, and clean-up attempted while a save holds the lock (refused).
 
    Each leaves a current generation that restores and continues to the same result as an uninterrupted run.
-5. **Tampering:** a missing, short, longer, changed or swapped segment, index, name table or givers table; a manifest from another history. Each stops the restore with an error naming it.
+5. **Tampering:** a missing, short, longer, changed or swapped segment, index, name table or givers table; a manifest from another history; a manifest from another branch at the same tick with both branches' files present; an index whose entries point at each other's records, written and hashed as if valid. Each stops the restore with an error naming it.
 6. **Branching:** the G6 sequence, with clean-up run in between.
 7. **Sealing:** forced small limits with real systems (hazards and disease casualties, conflict outcomes and raid removal, outbreaks restored mid-spread and ended later). No update is lost, and a write into a sealed record raises an error, through indexing, iteration and slices, into `data` and `causes`.
 8. **The polity fold:** across segment boundaries, with rows of the earlier width, saved summaries, and reader indexes as now.
 9. **Readers:** the G8 list, for results, random draws and speed.
 10. **Moving machines:** the G10 tests, and the hosted trial.
 11. **Old saves and conversion:** rejection of the old layout, and the G11 conversion with old and new readers compared.
-12. **Benchmark:** the three converted fixtures reach the frozen baseline's end states. Restore, save, byte check, transfer and memory are reported against the targets, with misses recorded in the exit status.
+12. **Benchmark:** the three converted fixtures reach the frozen baseline's end states. Restore (with validation as a subtotal), save (with publication), transfer and memory are reported against the targets, with misses recorded in the exit status; a harness test checks that the restore-plus-save total counts each part exactly once.
 13. **The observatory and the replay APIs:** named saves, autosave rotation, an intervention then save and reopen, and `to_bytes`/`from_bytes` callers.
 14. **Python 3.10:** the hosted job.
 

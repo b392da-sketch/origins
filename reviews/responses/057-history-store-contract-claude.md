@@ -57,3 +57,20 @@ Also adopted from the "checked and sound" notes:
 - **Question 3, hash checks:** every byte on every restore.
 - **Question 5, readers:** taken into G8 and test 9.
 - **Question 4, ended polities, languages and places:** to Ben, with the recommendation to defer.
+
+## After Codex's recheck (3b4fd10)
+
+Findings 1, 3 and 6 are closed. The three partly resolved points are confirmed as gaps in the specification and fixed in version 3.
+
+2. **Publication and clean-up:**
+   - There is no separate registry. The protected set is the union of the manifests of every complete generation, and a generation protects its segments the moment it is visible.
+   - G5 gives the exact order: seal and flush segments and their folders; write and flush the generation; rename it in and flush; write, flush and rename `CURRENT`, then flush its folder. The last rename is the commit point.
+   - Clean-up takes the store's lock exclusively. Every writer holds it while it has open segments. The lock is a portable exclusive file holding the owner's process number, and stale locks are cleared by hand.
+   - Tests: power loss of unflushed file and folder updates; a crash at publication then clean-up; clean-up refused during a save.
+4. **Binding:**
+   - A generation has an identity (history, branch, number, parent). `GENERATION.json` holds the hashes of the archive, sidecar, planet and manifest. The archive and the manifest record the identity, and `CURRENT` names the generation and the hash of `GENERATION.json`. All must agree, so a same-tick manifest from another branch is refused.
+   - Sealed event lines are framed with their number and kind code, and the structural check requires every index entry to resolve to its own record.
+   - Tests: the two-branch swap, and an index hashed after its entries were swapped.
+5. **Timing boundary:**
+   - Restore is opening, validation (byte and structural, a subtotal) and mapping; save is sealing, writing and publishing. The 300 s target counts each once, and a harness test checks the sum.
+   - G10 now keeps only download and upload outside the total; the check belongs to the restore.
