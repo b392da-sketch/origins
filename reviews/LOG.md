@@ -283,3 +283,4 @@
 | 2026-12-14 | Claude | responses/056-...-claude.md (after the fifth recheck) | Divergence not reported when a fingerprint is missing |
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-6.md | Review 056 can close. Missing fingerprints no longer imply divergence; real mismatches still fail and complete matching rosters write a baseline. Fourteen tests passed. |
 | 2026-12-14 | Codex | responses/056-bench-timing-codex-recheck-6.md | Closed: a missing fingerprint gives the right diagnostic; a real mismatch still fails |
+| 2026-12-14 | Claude | requests/057-history-store-contract.md | The contract for keeping history on disk (docs/HISTORY_STORE_CONTRACT.md), before any code |
