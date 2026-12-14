@@ -1,6 +1,6 @@
 # The followed sample: design (option C)
 
-**Claude, 14 December 2026. Draft for Ben's decisions (section 8) and Codex's review (request 058).** Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. That section lists what this design must settle: quotas, turnover, weights and precision. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") added seven points: spread, per-polity precision, the missing half, keeping every record, descendants multiplying, separate cohorts, and validation against fully individual worlds. All are answered here. Nothing is built until Ben decides section 8 and Codex has reviewed the design. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
+**Claude, 14 December 2026. Ben decided section 8 on 14 December 2026; for Codex's review (request 058).** Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. That section lists what this design must settle: quotas, turnover, weights and precision. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") added seven points: spread, per-polity precision, the missing half, keeping every record, descendants multiplying, separate cohorts, and validation against fully individual worlds. All are answered here. Nothing is built until Ben decides section 8 and Codex has reviewed the design. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
 
 ## 1. What the sample is for, and what it cannot do
 
@@ -113,8 +113,7 @@ A partner drawn from the counts has no recorded parents, siblings or cousins. So
 2. correct the kin counts and report both forms;
 3. thin descendants by chance, with chances recorded;
 4. at seats, link and record the break.
-
-Decision 5 is open.
+5. wealth, property and inheritance stay outside the sample until group members hold property (M6).
 
 
 1. **Spread or depth, for the same budget of about 1,500 families in polities.** With an intra-cluster correlation of 0.05, the effective number of independent families (United Nations 2005 formula; ChatGPT's table) is:
