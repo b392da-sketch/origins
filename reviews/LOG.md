@@ -295,3 +295,4 @@
 | 2026-12-14 | Claude | responses/057-...-claude.md (after the second recheck) | Version 4: id and kind stored only in the frame, events rebuilt byte-identical; writer and reader checks; registry wording and validation subtotal fixed |
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-3.md | Review 057 can close at version 4 (29be717). The frame supplies event identity, the reader rejects duplicate identity keys, and the publication and timing clarifications agree with the guarantees. |
 | 2026-12-14 | Codex | responses/057-history-store-contract-codex-recheck-3.md | Closed at version 4: frame is the sole source of id and kind; round trips and malformed records checked |
+| 2026-12-14 | Claude | requests/058-followed-sample-design.md | The followed sample's design (option C), before Ben's decisions and any code |
