@@ -262,3 +262,4 @@
 | 2026-12-12 | Codex | responses/054-scale-design-note-codex-recheck-4.md | Closed the final two note findings. The history-growth comparison is a projection using actual fixture separation, and restore, save and final record peaks are distinguished. |
 | 2026-12-12 | Codex | responses/055-bench-checkpoints-codex-recheck-2.md | No code blocker for manual stage 2 once stage 1's bundle and log are available and its actual checkout is confirmed. Five tests passed; bootstrap SHA matching is too broad and terminal fixture selection is not scoped to chain ancestry. |
 | 2026-12-12 | Claude | responses/055-...-claude.md (after the second recheck) | Fixture selector limited to this chain's runs (a chain list carried in each PROVENANCE.json); stage 2 cleared by Codex, started after stage 1 is verified |
+| 2026-12-14 | Claude | requests/056-bench-timing.md | The benchmark timing harness (bench_time, bench_summary, bench-time.yml); trial on the year-9,103 fixture |
