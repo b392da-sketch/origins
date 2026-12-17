@@ -1721,3 +1721,10 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 **Ben, 14 December 2026:** decision 6 (a), pregnancies that cannot be matched end as "not representable", counted; decision 7 (a), a live budget of 12,000 held by thinning.
 
 **Ben, 14 December 2026:** decision 8 (a), a rotating panel: 15 polities and 100 outside anchors drawn every 100 years, each group active for 500 years; decision 9 (a), 12,000 as a feedback target with a hard limit of 15,000.
+
+**Benchmark chain ended (17 December 2026).** All 23 stages passed their checks against G4a run 2: environments, planet, and every 500-year progress line from 500 to 13,500. The fixtures, chosen by the chain's own selector from its runs:
+- year 9,103 (stage 3, run 49009004752);
+- year 11,191 (stage 11, run 49236531262);
+- year 13,643 (stage 23, run 49865414216).
+
+The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing run (bench-time 49980594507, code `fdd20eb`) was started on all three.
