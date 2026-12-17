@@ -1728,3 +1728,28 @@ The answer is in `reviews/responses/049-pregate-4-scale-performance-and-drift-cl
 - year 13,643 (stage 23, run 49865414216).
 
 The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing run (bench-time 49980594507, code `fdd20eb`) was started on all three.
+
+**The benchmark baseline (17 December 2026)** (bench-time run 49980594507, code `fdd20eb`, simulation as at the gate's `cf83d2f`; summary in `docs/BENCH_BASELINE_SUMMARY.md`). All checks passed: every fixture's three timed runs and its profiled run ended in the same state, and every saved world reopened to the same state. The year-9,103 end digest equals the trial's of 14 December. **Frozen baseline:** `gates/requests/bench_baseline.json` (format-2 fingerprints, keyed by each fixture's archive, sidecar and planet hashes). Every faster version of the code must reproduce it exactly. Parameter values are tunable starting values.
+
+| Fixture | People | Bands | s a year (median; runs) | Peak GB (restore/run/save) | Restore + save |
+|---|---|---|---|---|---|
+| 9,103 | 5.02 M | 36,917 | 47.9 (48.6, 47.9, 36.0) | 7.30 (6.75/7.18/7.30) | 469 s |
+| 11,191 | 6.44 M | 49,482 | 56.3 (60.3, 56.3, 54.3) | 15.14 (14.77/14.78/15.14) | 988 s |
+| 13,643 | 6.47 M | 48,809 | 64.5 (64.5, 68.1, 60.0) | 15.22 (15.20/15.22/15.04) | 1,854 s |
+
+- **Against the targets:** every fixture misses speed (15 s) and restore + save (300 s); the two later ones also miss memory (8 GB).
+- **Growth with history, measured for the first time:** from 11,191 to 13,643 (similar bands, 49,482 and 48,809), time a year rose 14.7%. That projects to +32% over 5,000 years against the 10% target. Restore + save nearly doubled (988 s to 1,854 s) as events went from 23.6 to 43.4 million.
+- **Runner spread:** the 9,103 median is 47.9 s here, against 40.8 and 38.6 s on 14 December. Different processors account for that, which is why each fixture is timed on three runners.
+- **Profile** (cProfile; shares inclusive):
+
+| Where the time goes | 9,103 | 11,191 | 13,643 |
+|---|---|---|---|
+| Technology candidates | 14.0% | 25.6% | 25.5% |
+| of which `_settled` | 10.9% (6.9% own body) | 20.4% (13.1%) | 20.2% (13.2%) |
+| Trade | 22.5% | 18.8% | 17.7% |
+| of which partnerships | 11.7% | 9.7% | 9.3% |
+| Conflict | 14.0% | 14.2% | 14.0% |
+| Band fission and merging | 14.6% | 12.4% | 13.0% |
+| Polities | 8.2% | 6.9% | 8.5% |
+
+  The technology candidate search grows as techniques accumulate, and is the first target of step 3.

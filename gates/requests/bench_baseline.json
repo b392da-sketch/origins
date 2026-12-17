@@ -1,0 +1,50 @@
+{
+ "60651572bbba38a76d8f5509e2ca190365c705ab706504914717931e977abd6a|fdfeba6394f28c580b8e63f933cbd29826765a1646ecbbc6d4bb299adb6a666d|c45710526a51bfa3b0311416af318b6a1415edf6832b1ae6da12a7a9b5a541a8": {
+  "year": 11191,
+  "window": 20,
+  "ticks": [
+   44764,
+   44844
+  ],
+  "params": "d829a64b8b19756a",
+  "arith": "3fdd0a42c607b327",
+  "verifier": 2,
+  "t": 44844,
+  "digest": "76f6ac1cda4ff44ac414",
+  "probe_sha256": "614b03d120abfadc93a553b8bbcbfef9c74bf57b290759c98a18b74b7363cf8d",
+  "history_sha256": "3b825a63bb4c7bd257931325cfd4e15017d4db81184006133da0a051c81fbc07",
+  "explain_sha256": "26a826345a1a6831dcd0b2fe21c85abe64ad9b3ce5a9b60ff70f3d2b37073a28"
+ },
+ "8d49d2b5ce5afe4bd060878ceedddd28ca8dbdf93decb0c6317de93179297f81|a8f83a0656271e88a7e1b2a2936590b2e43221212736afa0a215e1586b91e543|c45710526a51bfa3b0311416af318b6a1415edf6832b1ae6da12a7a9b5a541a8": {
+  "year": 13643,
+  "window": 20,
+  "ticks": [
+   54572,
+   54652
+  ],
+  "params": "d829a64b8b19756a",
+  "arith": "3fdd0a42c607b327",
+  "verifier": 2,
+  "t": 54652,
+  "digest": "3f330ea2274be85618df",
+  "probe_sha256": "b734d27c9462b0e01c6d2d07609e70ceab1d9b05fcba92c69b1f6b3d4b3bb9f9",
+  "history_sha256": "073760f50634029e80c464ba260bd41482c790c74f9c46bd759a2e21f795f447",
+  "explain_sha256": "e91cf29eb0d59a004c11491b97b8af5222b8fd6d2341fe7c1ecf609526330b24"
+ },
+ "4b0a9277e5333e3e9e92154515acb3d38697ce7b08023bd72cbfccc202e7d3e2|42b98be049f0af3d1d5018f980080829c8bd881d2392a7515b9bd2c95e9e0df8|c45710526a51bfa3b0311416af318b6a1415edf6832b1ae6da12a7a9b5a541a8": {
+  "year": 9103,
+  "window": 20,
+  "ticks": [
+   36412,
+   36492
+  ],
+  "params": "d829a64b8b19756a",
+  "arith": "3fdd0a42c607b327",
+  "verifier": 2,
+  "t": 36492,
+  "digest": "b03398a8d72bd7dfc251",
+  "probe_sha256": "2ef22baedec5f1f3c2fbfdc113338daaf1d4838a095fa9c9263576d5a2baad26",
+  "history_sha256": "f69ed777efea4354b41b280edca65a77e78702140e4e28f2f8ffc4121e234d33",
+  "explain_sha256": "7b731b9c296699ec5ec700545888dcddefb1054b7e23a341976dc81528223311"
+ }
+}
