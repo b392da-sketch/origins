@@ -104,3 +104,41 @@ Two existing tests changed. The crash test now also marks the "dead" instance un
 Threads: the lock makes acquisition safe across threads. A store instance itself is still for one thread at a time, as before.
 
 64 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.
+
+## Claude's own checks of finding 5 (Codex unavailable, 18 December 2026)
+
+Codex's sixth recheck was blocked on Codex's side, so Ben asked me to run the checks myself. The probe script is `tests/probe_store_lock.py` (run `python tests/probe_store_lock.py .`; it is not a test module). It ran on Python 3.13 and 3.10.
+
+**A defect in my fifth-recheck fix.** The process-wide `threading.Lock` I added for 5a could be left held by an interrupt. An interrupt can land at a point where neither `with` nor `finally` runs. I showed this with a minimal `with lock:` example on both 3.13 and 3.10, and in `_lock` itself. Every later open in that process then waited for ever, which is worse than the stale lock file it was meant to prevent. My earlier tests missed it because they only interrupted after acquisition had finished.
+
+**Fix.** The in-process lock (`_Acquire`) now records the thread holding it. A waiter takes it back only when that is certainly safe:
+- the holder is the waiter's own thread (an earlier interrupted acquisition, since `_lock` never runs inside itself);
+- the holder is a thread that has ended;
+- it has been held with no recorded holder for more than 2 s (an interrupt between taking it and recording the holder).
+
+If the holder is another live thread, taking the lock back could give two owners. So the waiter waits at most 10 s and then refuses with `StoreError`; it never waits for ever. The interrupted thread clears the stale lock on its next open, and so does the end of that thread. New test: `OwnChecks059.test_interrupt_at_every_line_of_lock_never_hangs`. On `9917734` it fails: another thread hangs after the interrupt at line event 10.
+
+**Smaller change.** If clean-up by the store's holder removes another process's private owner file mid-acquisition, that process now gets `StoreError` ("the store is in use") instead of a bare `FileNotFoundError`.
+
+**Probe results (8 of 8 pass on both versions):**
+
+| Probe | Result |
+|---|---|
+| 8 threads × 200 open/close cycles on one store | never two holders, no errors, no lock left |
+| fork while another thread holds the in-process lock | the child opens normally; no deadlock |
+| another process while held, then after close | refused, then opens |
+| another process dies holding the lock | still refused here (G6: removed by hand) |
+| clean-up while another process is acquiring | that process is refused; no `LOCK` or private file left |
+| `KeyboardInterrupt` at every line event of `create`, `open` (current, older generation, explicit branch) and `_lock`: 183 injections | after the interrupted instance is gone, the store reopens every time |
+| real `SIGINT` straight after the lock | reopens |
+| leftover private file | open unaffected; clean-up removes it |
+
+The in-process sweep (21 points in `_lock`, retry from another thread): the other thread was refused in 4 cases on 3.13 and 1 on 3.10, and opened in the rest. It never hung, and in every case the interrupted thread's next open and a later open from another thread succeeded.
+
+**Limits, stated plainly:**
+- A kept traceback holds the lock, as before.
+- After an interrupt mid-acquisition, other threads may be refused for up to 10 s, or until the interrupted thread opens again or ends.
+- Windows is untested.
+- A probe I wrote is not an independent review, so Codex's recheck is still wanted when Codex is available.
+
+65 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.

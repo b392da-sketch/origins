@@ -39,6 +39,7 @@ import os
 import re
 import socket
 import threading
+import time
 import types
 import weakref
 from pathlib import Path
@@ -55,12 +56,63 @@ def _owner():
 
 
 _HELD = {}                                           # store root -> weak reference to the instance claiming it
-_ACQUIRE = threading.Lock()                          # lock acquisition is one step within this process
+
+
+class _Acquire:
+    """Makes lock acquisition one step within this process (recheck 5 of 059, 5a), without ever hanging.
+
+    An interrupt can land where neither `with` nor `finally` runs (shown on Python 3.10 and 3.13 with a plain
+    threading.Lock), leaving the lock held. So the holder's thread is recorded, and a waiter takes the lock back only
+    when that is certainly safe: the recorded holder is the waiter's own thread (an earlier, interrupted acquisition;
+    `_lock` never runs inside itself) or a thread that has ended, or the lock has been held with no recorded holder
+    (an interrupt between taking it and recording) for longer than ORPHAN_WAIT. Otherwise the holder may be a live
+    thread part-way through acquiring, and taking the lock back could give two owners; the waiter waits at most
+    WAIT seconds and then refuses with StoreError rather than wait for ever."""
+
+    ORPHAN_WAIT = 2.0
+    WAIT = 10.0
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.owner = None
+        self.since = None
+
+    def __enter__(self):
+        me = threading.get_ident()
+        deadline = time.monotonic() + self.WAIT
+        while not self.lock.acquire(timeout=0.05):
+            owner = self.owner
+            if owner == me or (owner is not None and owner not in {t.ident for t in threading.enumerate()}):
+                self._take_back()
+            elif owner is None:
+                if self.since is None:
+                    self.since = time.monotonic()
+                elif time.monotonic() - self.since > self.ORPHAN_WAIT:
+                    self._take_back()
+            elif time.monotonic() > deadline:
+                raise StoreError(f"another thread (id {owner}) is acquiring a store lock in this process, or was "
+                                 f"interrupted while doing so; not acquired after {self.WAIT:.0f} s")
+        self.owner, self.since = me, None
+        return self
+
+    def _take_back(self):
+        self.owner, self.since = None, None
+        try:
+            self.lock.release()
+        except RuntimeError:
+            pass                                       # released meanwhile
+
+    def __exit__(self, *exc):
+        self.owner = None
+        self.lock.release()
+
+
+_ACQUIRE = _Acquire()
 
 
 def _after_fork_in_child():
     global _ACQUIRE
-    _ACQUIRE = threading.Lock()                      # another thread may have held it at the fork
+    _ACQUIRE = _Acquire()                            # another thread may have held it at the fork
 
 
 if hasattr(os, "register_at_fork"):
@@ -359,6 +411,9 @@ class Store:
                     try:
                         os.link(tmp, p)
                         break
+                    except FileNotFoundError:
+                        raise StoreError(f"{p}: this attempt's owner file was removed (clean-up by the store's "
+                                         "holder); the store is in use") from None
                     except FileExistsError:
                         try:
                             owner = p.read_text().strip()

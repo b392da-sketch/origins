@@ -1094,5 +1094,60 @@ class Recheck059Fifth(Base):
         s.close()
 
 
+class OwnChecks059(Base):
+    """Claude's own checks after the fifth recheck: interrupts inside acquisition must never hang a later open."""
+
+    def test_interrupt_at_every_line_of_lock_never_hangs(self):
+        import sys
+        import threading
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.publish(archive(self.scratch))
+        s.close()
+        code = S.Store._lock.__code__
+        old_wait = S._Acquire.WAIT
+        S._Acquire.WAIT = 1.0
+        try:
+            for k in range(1, 100):
+                count = [0]
+
+                def tr(frame, event, arg):
+                    if frame.f_code is code:
+                        def lt(f, e, a):
+                            if e == "line":
+                                count[0] += 1
+                                if count[0] == k:
+                                    raise KeyboardInterrupt
+                            return lt
+                        return lt
+                sys.settrace(tr)
+                try:
+                    S.Store.open(self.root).close()
+                    done = True
+                except KeyboardInterrupt:
+                    done = False
+                finally:
+                    sys.settrace(None)
+                import gc
+                gc.collect()
+                other = []
+
+                def opener():
+                    try:
+                        S.Store.open(self.root).close()
+                        other.append("opened")
+                    except S.StoreError:
+                        other.append("refused")
+                t = threading.Thread(target=opener, daemon=True)
+                t.start()
+                t.join(5)
+                self.assertTrue(other, f"another thread hung after an interrupt at line event {k}")
+                S.Store.open(self.root).close()                         # the interrupted thread recovers
+                if done:
+                    break
+        finally:
+            S._Acquire.WAIT = old_wait
+
+
 if __name__ == "__main__":
     unittest.main()
