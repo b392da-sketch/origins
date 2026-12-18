@@ -1753,3 +1753,5 @@ The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing
 | Polities | 8.2% | 6.9% | 8.5% |
 
   The technology candidate search grows as techniques accumulate, and is the first target of step 3.
+
+**Followed sample design settled (18 December 2026):** version 5, Codex review 058 closed (`967dc96`), all nine decisions made by Ben. It is built after the history store.

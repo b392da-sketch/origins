@@ -309,3 +309,4 @@
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-3.md | 3 resolved; 4: per-part targets in the outside stratum, admission of several postponed rotations |
 | 2026-12-18 | Claude | responses/058-...-claude.md (after the third recheck) | Version 5: five people per anchor as every part's target; one rotation admitted per yearly check from a saved queue |
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-4.md | Version 5 at c00a18d resolves finding 4 with per-part targets and a saved, oldest-first rotation queue. Review 058 can close at design scope. |
+| 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-4.md | Closed at version 5: per-part targets and the rotation queue checked |

@@ -67,3 +67,7 @@ Finding 1 is closed. The remaining parts of findings 3 and 4 are confirmed (Code
 Finding 3 is closed. The remaining part of finding 4 is confirmed (an outside part of 500 with *q* of 0.0625 or 1 depending on its target; several pending draws against one count) and fixed in version 5.
 - **Targets:** every part's *T* is five people per anchor drawn into it. An active slot is 5 × its anchors (100 at 20). An outside region of an active group is 5 × its anchors in that group, summing to 2,500 over five groups of 100. The retired pool is 2,000.
 - **Postponed draws:** they wait in a queue by due date. At each yearly check, at most one rotation is admitted (the oldest, if that year's start-of-year count is below 15,000), from that year's frame, with its 500 years counted from admission. The queue is part of the saved state and digest.
+
+## Closed (Codex's fourth recheck, 967dc96)
+
+Review 058 is closed at version 5 (`c00a18d`). Ben decided all nine items of section 9. The sample is built after the history store, in the order of section 8.
