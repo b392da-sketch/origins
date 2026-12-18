@@ -274,7 +274,8 @@ class Crashes(Base):
                     w.append(i, ev(i))
                 with self.assertRaises(S._Crash):
                     s.publish(archive(self.scratch, text="2"), fail_at=step)
-                (root / "LOCK").unlink()                                 # the process died
+                s._locked = False                                        # the process died: its instance
+                (root / "LOCK").unlink()                                 # and its lock are gone
                 s2 = S.Store.open(root)
                 cur = json.loads((root / "CURRENT").read_text())["generation"]
                 self.assertEqual(cur != first, step == "current")       # commit point: CURRENT's rename
@@ -789,25 +790,14 @@ class Recheck059(Base):
     def test_failed_lock_write_leaves_no_lock(self):
         s = self.history(1, saves=(1,))
         s.close()
-        real = os.fdopen
-
-        def failing(fd, *a, **k):
-            f = real(fd, *a, **k)
-
-            class W:
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *e):
-                    f.close()
-
-                def write(self, b):
-                    raise OSError(errno.ENOSPC, "injected")
-            return W()
-        with mock.patch.object(S.os, "fdopen", failing):
+        with mock.patch.object(S.Path, "write_text", side_effect=OSError(errno.ENOSPC, "injected")):
             with self.assertRaises(OSError):
-                S.Store.open(self.root)
+                S.Store.open(self.root)                                     # the owner file cannot be written
+        with mock.patch.object(S.os, "link", side_effect=OSError(errno.EIO, "injected")):
+            with self.assertRaises(OSError):
+                S.Store.open(self.root)                                     # the lock cannot be published
         self.assertFalse((self.root / "LOCK").exists())
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name.startswith(".LOCK")], [])
         S.Store.open(self.root).close()
 
     # 6
@@ -921,6 +911,70 @@ class Recheck059Third(Base):
                     with self.assertRaises(KeyboardInterrupt):
                         S.Store.create(root, SPEC)
                 self.assertFalse((root / "LOCK").exists())
+
+
+class Recheck059Fourth(Base):
+    """Codex's fourth recheck of review 059: interrupts at any point of lock acquisition and return."""
+
+    def interrupt_after_lock(self):
+        real = S.Store._lock
+
+        def wrapped(inst):
+            real(inst)
+            raise KeyboardInterrupt                                         # as if SIGINT arrived right after
+        return mock.patch.object(S.Store, "_lock", wrapped)
+
+    def test_interrupt_right_after_the_lock(self):
+        with self.interrupt_after_lock():
+            with self.assertRaises(KeyboardInterrupt):
+                S.Store.create(self.root, SPEC)
+        self.assertTrue((self.root / "LOCK").exists())                     # the window Codex found...
+        s = S.Store(self.root)
+        s._lock()                                                           # ...is reclaimed: it names this process
+        s.close()                                                           # and no live instance holds it
+        other = self.scratch / "b"
+        st = S.Store.create(other, SPEC)
+        st.writer("events").append(0, ev(0))
+        st.publish(archive(self.scratch))
+        st.close()
+        with self.interrupt_after_lock():
+            with self.assertRaises(KeyboardInterrupt):
+                S.Store.open(other)
+        S.Store.open(other).close()
+
+    def test_a_real_sigint(self):
+        import signal
+        if not hasattr(signal, "SIGINT") or os.name == "nt":
+            self.skipTest("POSIX signals only")
+        s = self.history(1, saves=(1,))
+        s.close()
+        real = S.Store._lock
+
+        def wrapped(inst):
+            real(inst)
+            os.kill(os.getpid(), signal.SIGINT)
+        with mock.patch.object(S.Store, "_lock", wrapped):
+            with self.assertRaises(KeyboardInterrupt):
+                S.Store.open(self.root)
+        S.Store.open(self.root).close()
+
+    def test_instance_lost_at_return(self):
+        s = self.history(1, saves=(1,))
+        s.close()
+        S.Store.open(self.root)                                             # returned, then dropped unclosed
+        import gc
+        gc.collect()
+        S.Store.open(self.root).close()
+
+    def test_live_instance_and_other_processes_still_exclude(self):
+        s = self.history(1, saves=(1,))
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)                                         # held by a live instance here
+        s.close()
+        (self.root / "LOCK").write_text("12345@elsewhere")
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)                                         # another process: removed by hand
+        self.assertEqual((self.root / "LOCK").read_text(), "12345@elsewhere")
 
 
 if __name__ == "__main__":

@@ -37,7 +37,9 @@ import hashlib
 import json
 import os
 import re
+import socket
 import types
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +48,12 @@ FORMAT = 1
 MAGIC = b"ORIGSEG1"
 HEADER = 64                       # magic, then a JSON header padded with spaces to 64 bytes
 _KEYS = ("id", "t", "kind")
+def _owner():
+    """Who holds a lock this process takes (computed each time: a forked child is another owner)."""
+    return f"{os.getpid()}@{socket.gethostname()}"
+
+
+_HELD = {}                                           # store root -> weak reference to the instance claiming it
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")       # generation and branch names (Codex recheck 059, 1)
 
 
@@ -314,19 +322,42 @@ class Store:
 
     # ---- lock (G6)
     def _lock(self):
+        """Take the store's lock (G6). The lock file is published whole by a hard link, so it always names its owner
+        as process@host. An interrupt can arrive between any two steps, so no handler can stop a lock outliving a
+        failed acquisition; instead this process keeps a weak reference to the instance that claims each store, and
+        a lock naming this process with no live, locked instance behind it is left over from such an interrupt and
+        is reclaimed (recheck 4 of 059). A lock naming any other process is refused: if that process has ended, the
+        lock is removed by hand, as the contract says."""
         p = self.root / "LOCK"
+        key = str(self.root.resolve())
+        held = _HELD.get(key)
+        held = held() if held is not None else None
+        if held is not None and held is not self and held._locked:
+            raise StoreError(f"{p} is held by another open instance in this process")
+        _HELD[key] = weakref.ref(self)                 # claim first: an interrupt after this leaves a reclaimable lock
+        tmp = self.root / f".LOCK-{os.urandom(4).hex()}"
         try:
-            fd = os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            raise StoreError(f"{p} exists (held by process {p.read_text().strip() or '?'}); "
-                             "if that process has ended, remove the lock by hand")
-        try:
-            with os.fdopen(fd, "w") as f:
-                f.write(str(os.getpid()))
-        except BaseException:
-            p.unlink()                                 # not acquired: leave no lock behind (Codex recheck 059, 5)
-            raise
-        self._locked = True
+            me = _owner()
+            tmp.write_text(me)
+            for attempt in (0, 1):
+                try:
+                    os.link(tmp, p)
+                    break
+                except FileExistsError:
+                    try:
+                        owner = p.read_text().strip()
+                    except FileNotFoundError:
+                        continue                       # released meanwhile: try again
+                    if owner != me or attempt:
+                        raise StoreError(f"{p} exists (held by {owner or '?'}); "
+                                         "if that process has ended, remove the lock by hand")
+                    p.unlink()                         # this process's own leftover: no live instance holds it
+            self._locked = True
+        finally:
+            try:
+                tmp.unlink()
+            except FileNotFoundError:
+                pass
 
     def _need_lock(self, what):
         if not self._locked:
@@ -338,6 +369,9 @@ class Store:
         if self._locked:
             (self.root / "LOCK").unlink()
             self._locked = False
+            key = str(self.root.resolve())
+            if _HELD.get(key) is not None and _HELD[key]() is self:
+                del _HELD[key]
 
     def abandon(self):
         """Drop open segments without publishing (they stay on disk, unreferenced, until clean-up)."""

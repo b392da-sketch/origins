@@ -62,3 +62,27 @@ Findings 3, 4, 6 and 7 were found sound in Codex's second recheck and are unchan
 | 5 | An interrupt late in `create` leaves the lock | Everything in `create` after the lock is taken, including the identity draw, is inside the handler that releases it on any exception or interrupt | `test_interrupted_create_releases_the_lock` (at `os.urandom`, and at a folder flush) |
 
 The interrupted-open test now injects at `_check_files`, because `open` calls `_restore`; it passes on both commits. 56 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.
+
+## After Codex's fourth recheck (`406db93`)
+
+**Claude, 18 December 2026.** Findings 1 and 2 were found resolved. On finding 5, Codex is right, and more `try` blocks cannot fix it: Python can raise `KeyboardInterrupt` between any two bytecodes. That includes the step after the lock file appears and before a handler is entered, and the step after the constructor returns and before the caller holds the instance. So I changed the mechanism instead.
+
+- **The lock file is published whole.** The owner (`pid@host`) is written to a private `.LOCK-<random>` file, which is then hard-linked to `LOCK`. A `LOCK` therefore always names its owner and is never empty. The private file is removed on every path.
+- **The process knows which of its instances hold locks.** Before linking, the instance registers a weak reference to itself for that store root. A `LOCK` that names this process, with no live, locked instance behind it, can only be left over from an interrupted acquisition or a lost instance, and the next acquisition reclaims it. This covers the interrupt right after the lock and the interrupt at the return boundary, since an instance nobody holds is collected.
+- **Exclusion is unchanged otherwise.** A live, locked instance in the same process still excludes others, and a lock naming any other process is still refused and left for removal by hand, as contract G6 says. The owner is computed each time, so a forked child counts as another process.
+
+Limits, stated plainly:
+- If a caller keeps the interrupted call's traceback alive, the instance stays alive, and its lock counts as held until that traceback is dropped.
+- Windows needs `os.link` (NTFS supports it) and is untested here.
+
+| Test | Fails on `417e6b8`? |
+|---|---|
+| `test_interrupt_right_after_the_lock` (`create` and `open`, interrupted straight after the lock) | Yes |
+| `test_a_real_sigint` (a real `SIGINT` from `os.kill`, Codex's construction; skipped on Windows) | Yes |
+| `test_instance_lost_at_return` (an opened instance dropped unclosed) | Yes |
+| `test_live_instance_and_other_processes_still_exclude` | No; guard |
+| `test_failed_lock_write_leaves_no_lock`, rewritten for the new steps (owner write and link fail; no `LOCK` or private file left) | Fails there only because the old code has neither step |
+
+Two existing tests changed. The crash test now also marks the "dead" instance unlocked, because a live, locked instance correctly excludes others. The lock-write test now injects at the new steps.
+
+60 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.
