@@ -522,6 +522,7 @@ class Review059(Base):
             s.publish(archive(self.scratch))
         with self.assertRaises(S.StoreError):
             s.set_kept("events", [0, 0])
+        s.abandon()
         s.close()
 
     # finding 3
@@ -820,6 +821,57 @@ class Recheck059(Base):
         ident["parent"][1] = 99
         self.assertEqual(s.manifest["parent"], ["b0", 1])
         s.close()
+
+
+class Recheck059Second(Base):
+    """Codex's second recheck of review 059."""
+
+    # 2
+    def test_unlisted_gap_refused_before_sealing(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.append(0, ev(0))
+        w.hole(1, "outbreak")                                               # neither kept nor sealed late
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch))
+        self.assertFalse((self.root / "CURRENT").exists())
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch))                                    # corrected on the same instance
+        s.close()
+        S.Store.open(self.root).close()
+
+    def test_gaps_tracked_across_reopen(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.hole(0, "outbreak")
+        w.hole(1, "outbreak")
+        s.set_kept("events", [0, 1])
+        s.publish(archive(self.scratch))
+        s.close()
+        s = S.Store.open(self.root)
+        w = s.writer("events")
+        w.append_late(1, ev(1, kind="outbreak", ended=3))
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch, text="2"))                      # 1 is sealed late but still kept
+        s.set_kept("events", [])
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch, text="2"))                      # 0 is still a gap and not kept
+        s.set_kept("events", [0])
+        s.publish(archive(self.scratch, text="2"))
+        s.close()
+        s = S.Store.open(self.root)
+        self.assertEqual(S.EventReader(self.root, s.manifest).get(1)["data"]["ended"], 3)
+        s.close()
+
+    # 5
+    def test_interrupted_open_releases_the_lock(self):
+        s = self.history(2, saves=(2,))
+        s.close()
+        with mock.patch.object(S.Store, "restore", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                S.Store.open(self.root)
+        self.assertFalse((self.root / "LOCK").exists())
+        S.Store.open(self.root).close()
 
 
 if __name__ == "__main__":

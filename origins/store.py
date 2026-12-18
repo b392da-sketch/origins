@@ -310,6 +310,7 @@ class Store:
         self.kinds = []
         self.kept = {}
         self._failed = False
+        self._gaps = {}                                # stream -> event numbers that are gaps not yet sealed late
 
     # ---- lock (G6)
     def _lock(self):
@@ -364,7 +365,7 @@ class Store:
                 _fsync_dir(s.streams_dir / name)
             _fsync_dir(s.streams_dir)
             _fsync_dir(s.root)
-        except Exception:
+        except BaseException:
             s.close()
             raise
         s.history = os.urandom(8).hex()               # not a simulation draw: the store's own identity
@@ -407,7 +408,7 @@ class Store:
                 s.branch = m["branch"]
             s.number = max([g["number"] for g in gens if g["branch"] == s.branch], default=m["number"])
             s.manifest = m
-        except Exception:
+        except BaseException:                          # interrupts too (recheck 2 of 059, finding 5)
             s.abandon()
             s.close()
             raise
@@ -470,6 +471,17 @@ class Store:
             raise StoreError(f"fold offset {offset} outside {stream}'s {self.count(stream)} rows")
         self.fold[stream] = int(offset)
 
+    def _open_gaps(self):
+        """Gaps not yet sealed late, including those in the open segments; stored for a successful publication."""
+        out = {k: set(v) for k, v in self._gaps.items()}
+        for stream, w in self._writers.items():
+            if isinstance(w, _EventWriter):
+                g = out.setdefault(stream, set())
+                g.update(w.first + j for j, o in enumerate(w.offs) if o == -1)
+                g.difference_update(n for n, _ in w.late)
+        self._pending_gaps = out
+        return out
+
     def publish(self, files, identity_extra=None, name=None, fail_at=None):
         """Seal the open segments and publish one generation holding `files` ({name: path}), durably and atomically
         (G5). Returns the generation's name. `fail_at` stops at a named step (crash tests only).
@@ -485,6 +497,18 @@ class Store:
                 raise _Crash(s)
         if self._failed:
             raise StoreError("an earlier publication failed; close and reopen the store")
+        # Checks that need nothing sealed run first, so a refusal leaves the open segments usable (recheck 2 of 059).
+        if name is not None and not _NAME.fullmatch(name):
+            raise StoreError(f"generation name {name!r}: letters, digits, '-' and '_' only, starting with a letter "
+                             "or digit")
+        if name is not None and (self.gens_dir / name).exists():
+            raise StoreError(f"generation {name} exists")
+        gaps = self._open_gaps()
+        for stream, spec in self.spec.items():
+            if spec["kind"] == "events" and gaps.get(stream, set()) != set(self.kept.get(stream, [])):
+                g, k = gaps.get(stream, set()), set(self.kept.get(stream, []))
+                raise StoreError(f"{stream}: every open gap must be kept, and only gaps may be kept; gaps not kept "
+                                 f"{sorted(g - k)[:10]}, kept numbers that are not open gaps {sorted(k - g)[:10]}")
         segments = copy.deepcopy(self.segments)        # the previous manifest is never changed (finding 6)
         late = copy.deepcopy(self.late)
         dirs = set()
@@ -516,8 +540,6 @@ class Store:
         step("sealed")
         number = self.number + 1
         gname = name or f"{self.branch}-{number:06d}"
-        if not _NAME.fullmatch(gname) or gname.startswith(".tmp-"):
-            raise StoreError(f"generation name {gname!r}: letters, digits, '-' and '_' only, not starting with '.'")
         final = self.gens_dir / gname
         if final.exists():
             raise StoreError(f"generation {gname} exists")
@@ -565,6 +587,7 @@ class Store:
         step("current")
         self.number = number
         self.parent = [self.branch, number]
+        self._gaps = self._pending_gaps
         manifest["generation"] = gname
         self.manifest = manifest
         return gname
@@ -718,6 +741,7 @@ class Store:
         maps = list(zip(segs, index.offs, index.codes))
         entry = index.entry
         _check_named(index, kinds, keep, kept, late, stream)
+        self._gaps[stream] = set(kept)                 # after the checks below: every gap kept or sealed late
         for seg, offs, codes in maps:
             p = sdir / seg["file"]
             if not p.is_file():
