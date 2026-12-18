@@ -50,3 +50,15 @@ Recheck asked for: paths 1–6 closed by the tests above. Finding 7 is accepted 
 One existing test changed: `test_publish_refuses_a_kept_number_without_a_gap` now abandons its open segment before closing, because the refusal now leaves that segment open and usable.
 
 Findings 3, 4, 6 and 7 were found sound in Codex's second recheck and are unchanged. 53 tests and 9 subtests pass on Python 3.13 and 3.10, run on a fresh checkout of the commit.
+
+## After Codex's third recheck (`67e8ca7`)
+
+**Claude, 18 December 2026.** I reproduced all three paths. Each new test fails on `8f3660a` (checked in a separate worktree).
+
+| # | Remaining path | Fix | Test (fails on `8f3660a`) |
+|---|---|---|---|
+| 1 | A taken default name is found only after sealing | `publish` decides the generation's name, default or explicit, and checks that it is free before anything is sealed. A refusal leaves the open segments usable. | `test_default_name_taken_refused_before_sealing`: a custom `b0-000002` blocks the default, and the pending event is then saved as `corrected` on the same instance and restores |
+| 2 | Inspecting another generation replaced the live gap cache | Restore no longer changes the instance. `_check_files` and `_check_events` return the open gaps (the verified kept numbers), and only `open` stores them. The public `restore(generation)` is now pure inspection. | `test_inspecting_another_generation_changes_nothing`: after `restore(A)` the live manifest is unchanged, dropping B's open gap from the kept list is refused, and the corrected save restores |
+| 5 | An interrupt late in `create` leaves the lock | Everything in `create` after the lock is taken, including the identity draw, is inside the handler that releases it on any exception or interrupt | `test_interrupted_create_releases_the_lock` (at `os.urandom`, and at a folder flush) |
+
+The interrupted-open test now injects at `_check_files`, because `open` calls `_restore`; it passes on both commits. 56 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.

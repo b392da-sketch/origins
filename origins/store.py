@@ -365,14 +365,14 @@ class Store:
                 _fsync_dir(s.streams_dir / name)
             _fsync_dir(s.streams_dir)
             _fsync_dir(s.root)
-        except BaseException:
+            s.history = os.urandom(8).hex()           # not a simulation draw: the store's own identity
+            s.branch, s.number, s.parent = "b0", 0, None
+            s.spec = copy.deepcopy(streams)
+            s.segments = {k: [] for k in streams}
+            s.late, s.fold = {}, {}
+        except BaseException:                          # interrupts too, anywhere after the lock (recheck 3 of 059)
             s.close()
             raise
-        s.history = os.urandom(8).hex()               # not a simulation draw: the store's own identity
-        s.branch, s.number, s.parent = "b0", 0, None
-        s.spec = copy.deepcopy(streams)
-        s.segments = {k: [] for k in streams}
-        s.late, s.fold = {}, {}
         return s
 
     @classmethod
@@ -385,7 +385,7 @@ class Store:
             raise StoreError(f"no store at {root}")
         s._lock()
         try:
-            m = s.restore(generation)
+            m, s._gaps = s._restore(generation)
             gens = s._generations()
             s.history, s.spec = m["history"], copy.deepcopy(m["streams_spec"])
             s.segments = copy.deepcopy(m["segments"])
@@ -501,8 +501,9 @@ class Store:
         if name is not None and not _NAME.fullmatch(name):
             raise StoreError(f"generation name {name!r}: letters, digits, '-' and '_' only, starting with a letter "
                              "or digit")
-        if name is not None and (self.gens_dir / name).exists():
-            raise StoreError(f"generation {name} exists")
+        name = name if name is not None else f"{self.branch}-{self.number + 1:06d}"
+        if (self.gens_dir / name).exists():            # default names too, before sealing (recheck 3 of 059)
+            raise StoreError(f"generation {name} exists; publish under another name")
         gaps = self._open_gaps()
         for stream, spec in self.spec.items():
             if spec["kind"] == "events" and gaps.get(stream, set()) != set(self.kept.get(stream, [])):
@@ -539,7 +540,7 @@ class Store:
     def _publish_generation(self, files, identity_extra, name, step, segments, late):
         step("sealed")
         number = self.number + 1
-        gname = name or f"{self.branch}-{number:06d}"
+        gname = name
         final = self.gens_dir / gname
         if final.exists():
             raise StoreError(f"generation {gname} exists")
@@ -616,6 +617,11 @@ class Store:
         return out
 
     def restore(self, generation=None):
+        """The checked manifest of CURRENT (or `generation`). Inspecting a generation changes nothing in this
+        instance (recheck 3 of 059, finding 2)."""
+        return self._restore(generation)[0]
+
+    def _restore(self, generation=None):
         """The manifest of CURRENT (or `generation`), after checking that the generation's parts agree, every byte
         of every named file, the event frames against the index, and every gap. Raises StoreError naming what
         failed."""
@@ -647,9 +653,9 @@ class Store:
         if m.get("format") != FORMAT:
             raise StoreError(f"manifest of {generation} has format {m.get('format')}, this code reads {FORMAT}")
         self._check_structure(m)
-        self._check_files(m)
+        gaps = self._check_files(m)
         m["generation"] = generation
-        return m
+        return m, gaps
 
     @staticmethod
     def _check_structure(m):
@@ -682,6 +688,8 @@ class Store:
                     raise StoreError(f"{stream}: kept event {n} is beyond the index")
 
     def _check_files(self, m):
+        """Checks every listed file; returns each event stream's open gaps (its kept numbers, once verified)."""
+        gaps = {}
         for stream, segs in m["segments"].items():
             spec = m["streams_spec"][stream]
             sdir = self.streams_dir / stream
@@ -699,7 +707,8 @@ class Store:
                             or (seg["bytes"] - HEADER) != seg["rows"] * rowb):
                         raise StoreError(f"{p}: header or size disagrees with the manifest")
             else:
-                self._check_events(m, stream, sdir, segs)
+                gaps[stream] = self._check_events(m, stream, sdir, segs)
+        return gaps
 
     @staticmethod
     def _bytes(p, seg):
@@ -741,7 +750,6 @@ class Store:
         maps = list(zip(segs, index.offs, index.codes))
         entry = index.entry
         _check_named(index, kinds, keep, kept, late, stream)
-        self._gaps[stream] = set(kept)                 # after the checks below: every gap kept or sealed late
         for seg, offs, codes in maps:
             p = sdir / seg["file"]
             if not p.is_file():
@@ -779,6 +787,7 @@ class Store:
                 raise StoreError(f"{p}: {left + len(lpos)} index or late entries name no line")
             if h.hexdigest() != seg["sha256"]:
                 raise StoreError(f"{p} does not match its hash")
+        return set(kept)                               # every gap is kept or sealed late, so the open gaps are these
 
     @staticmethod
     def _expected(offs, codes, first, chunk=1 << 16):

@@ -867,11 +867,60 @@ class Recheck059Second(Base):
     def test_interrupted_open_releases_the_lock(self):
         s = self.history(2, saves=(2,))
         s.close()
-        with mock.patch.object(S.Store, "restore", side_effect=KeyboardInterrupt):
+        with mock.patch.object(S.Store, "_check_files", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 S.Store.open(self.root)
         self.assertFalse((self.root / "LOCK").exists())
         S.Store.open(self.root).close()
+
+
+class Recheck059Third(Base):
+    """Codex's third recheck of review 059."""
+
+    # 1
+    def test_default_name_taken_refused_before_sealing(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.publish(archive(self.scratch), name="b0-000002")                 # a custom name equal to the next default
+        s.writer("events").append(1, ev(1))
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch, text="2"))
+        s.publish(archive(self.scratch, text="2"), name="corrected")      # same instance, pending event kept
+        s.close()
+        s = S.Store.open(self.root)
+        self.assertEqual((s.manifest["generation"], len(S.EventReader(self.root, s.manifest))), ("corrected", 2))
+        s.close()
+
+    # 2
+    def test_inspecting_another_generation_changes_nothing(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        a = s.publish(archive(self.scratch))
+        s.writer("events").hole(1, "outbreak")
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch, text="B"))
+        s.close()
+        s = S.Store.open(self.root)
+        before = json.dumps(s.manifest, sort_keys=True)
+        s.restore(a)                                                        # inspect A
+        self.assertEqual(json.dumps(s.manifest, sort_keys=True), before)
+        s.set_kept("events", [])
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch, text="C"))                     # 1 is still an open gap of B
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch, text="C"))
+        s.close()
+        S.Store.open(self.root).close()
+
+    # 5
+    def test_interrupted_create_releases_the_lock(self):
+        for target in ("urandom", "fsync"):
+            with self.subTest(at=target):
+                root = self.scratch / f"c-{target}"
+                with mock.patch.object(S.os, target, side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        S.Store.create(root, SPEC)
+                self.assertFalse((root / "LOCK").exists())
 
 
 if __name__ == "__main__":
