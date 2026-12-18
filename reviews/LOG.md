@@ -311,3 +311,4 @@
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-4.md | Version 5 at c00a18d resolves finding 4 with per-part targets and a saved, oldest-first rotation queue. Review 058 can close at design scope. |
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-4.md | Closed at version 5: per-part targets and the rotation queue checked |
 | 2026-12-18 | Claude | requests/059-history-store-piece-1.md | History store piece 1: origins/store.py and its 19 tests, standalone |
+| 2026-12-18 | Codex | responses/059-history-store-piece-1-codex.md | Fix before integration. Reproduced retained-history deletion, invalid restore, logical-digest ambiguity, swallowed directory sync failures and lock/manifest lifecycle gaps. Nineteen tests and five subtests passed. |
