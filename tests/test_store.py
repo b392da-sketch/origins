@@ -1,0 +1,388 @@
+"""The history store, build piece 1 (origins/store.py; docs/HISTORY_STORE_CONTRACT.md, version 4)."""
+import json
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from origins import store as S
+
+SPEC = {"events": {"kind": "events"}, "dz": {"kind": "array", "dtype": "<f4", "width": 3}}
+
+
+def ev(i, kind="flood", t=None, **data):
+    return {"id": i, "t": i // 3 if t is None else t, "kind": kind, "data": {"n": i, **data}, "causes": [{"event": 0}]}
+
+
+def archive(d, name="world.zip", text="w"):
+    p = Path(d) / name
+    p.write_text(text)
+    return {"world.zip": p}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.t = TemporaryDirectory()
+        self.root = Path(self.t.name) / "store"
+        self.scratch = Path(self.t.name)
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def history(self, n_events=10, saves=(10,), rows=4):
+        """A store with n_events events and some rows, published at the given event counts."""
+        s = S.Store.create(self.root, SPEC)
+        i = 0
+        for k, upto in enumerate(saves):
+            w = s.writer("events")
+            while i < upto:
+                w.append(i, ev(i))
+                i += 1
+            s.writer("dz").append(np.arange(rows * 3, dtype="<f4").reshape(rows, 3) + 100 * k)
+            s.publish(archive(self.scratch, text=f"w{k}"))
+        return s
+
+
+class RoundTrip(Base):
+    def test_events_byte_identical_and_frozen(self):
+        s = self.history(10, saves=(4, 10))
+        m = s.manifest
+        s.close()
+        s2 = S.Store.open(self.root)
+        r = S.EventReader(self.root, s2.manifest)
+        for i in range(10):
+            got = r.get(i, frozen=False)
+            self.assertEqual(S._dumps(got), S._dumps(ev(i)))
+            self.assertEqual(list(got)[:3], ["id", "t", "kind"])
+        f = r.get(3)
+        with self.assertRaises(TypeError):
+            f["data"]["n"] = 9                                           # read-only, nested too (G2)
+        with self.assertRaises((TypeError, AttributeError)):
+            f["causes"].append(1)
+        r.close()
+        s2.close()
+        self.assertEqual(m["segments"]["events"][1]["first"], 4)
+
+    def test_writer_refuses_bad_events(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        with self.assertRaises(S.StoreError):
+            w.append(0, {"t": 0, "id": 0, "kind": "x"})                 # keys out of order
+        with self.assertRaises(S.StoreError):
+            w.append(0, ev(5))                                           # id is not its number
+        with self.assertRaises(S.StoreError):
+            w.append(1, ev(1))                                           # out of order
+        s.abandon()
+        s.close()
+
+    def test_rows_mapped(self):
+        s = self.history(3, saves=(1, 2, 3), rows=2)
+        r = S.ArrayReader(self.root, s.manifest, "dz")
+        self.assertEqual(len(r), 6)
+        self.assertEqual(r.row(4).tolist(), [200.0, 201.0, 202.0])            # third save, first row
+        s.close()
+
+
+class ContentDigest(Base):
+    def test_same_history_other_schedule(self):
+        a = self.history(9, saves=(9,), rows=0)
+        da, ha = S.content_digest(self.root, a.manifest), a.manifest["segments"]["events"][0]["sha256"]
+        a.close()
+        self.t.cleanup()
+        self.t = TemporaryDirectory()
+        self.root = Path(self.t.name) / "store"
+        self.scratch = Path(self.t.name)
+        b = self.history(9, saves=(2, 5, 9), rows=0)
+        self.assertEqual(S.content_digest(self.root, b.manifest), da)              # G7: content, not layout
+        self.assertNotEqual(b.manifest["segments"]["events"][0]["sha256"], ha)   # integrity differs
+        b.close()
+
+    def test_old_record_changes_digest(self):
+        s = self.history(6, saves=(6,))
+        d0 = S.content_digest(self.root, s.manifest)
+        seg = self.root / "streams" / "events" / s.manifest["segments"]["events"][0]["file"]
+        b = seg.read_bytes().replace(b'"n":1}', b'"n":7}', 1)
+        self.assertNotEqual(b, seg.read_bytes())
+        m = json.loads(json.dumps(s.manifest))
+        seg.write_bytes(b)
+        self.assertNotEqual(S.content_digest(self.root, m), d0)
+        s.close()
+
+
+class Kept(Base):
+    def test_outbreak_sealed_late(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.append(0, ev(0))
+        w.hole(1, "outbreak")                                            # spreading: kept in memory
+        w.append(2, ev(2))
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch))
+        kept = {"events": {1: ev(1, "outbreak", ended=None)}}
+        d_kept = S.content_digest(self.root, s.manifest, kept)
+        with self.assertRaises(S.StoreError):
+            S.content_digest(self.root, s.manifest)                      # a kept event must be supplied
+        w = s.writer("events")
+        w.append(3, ev(3))
+        w.append_late(1, ev(1, "outbreak", ended=5))                      # it ended: sealed with final contents
+        s.set_kept("events", [])
+        s.publish(archive(self.scratch, text="2"))
+        s.close()
+        s = S.Store.open(self.root)
+        r = S.EventReader(self.root, s.manifest)
+        self.assertEqual(r.get(1, frozen=False)["data"]["ended"], 5)
+        self.assertEqual([r.get(i)["id"] for i in range(4)], [0, 1, 2, 3])
+        self.assertNotEqual(S.content_digest(self.root, s.manifest), d_kept)   # the ended outbreak counts
+        r.close()
+        s.close()
+
+
+class Tampering(Base):
+    def published(self):
+        s = self.history(8, saves=(3, 8))
+        s.close()
+        return json.loads((self.root / "CURRENT").read_text())["generation"]
+
+    def expect_refused(self, why):
+        with self.assertRaises(S.StoreError, msg=why):
+            S.Store.open(self.root)
+        lock = self.root / "LOCK"
+        self.assertFalse(lock.exists(), "a refused open releases the lock")
+
+    def test_changed_short_long_missing(self):
+        self.published()
+        seg = sorted((self.root / "streams" / "events").glob("*.seg"))[0]
+        good = seg.read_bytes()
+        for bad, why in ((good.replace(b'"n":1', b'"n":2', 1), "changed"), (good[:-3], "short"),
+                         (good + b"x", "long")):
+            seg.write_bytes(bad)
+            self.expect_refused(why)
+        seg.write_bytes(good)
+        S.Store.open(self.root).close()                                   # restored as written
+        seg.unlink()
+        self.expect_refused("missing")
+
+    def test_index_and_tables(self):
+        self.published()
+        sdir = self.root / "streams" / "events"
+        for ext in ("idx", "kind"):
+            p = sorted(sdir.glob(f"*.{ext}"))[0]
+            good = p.read_bytes()
+            p.write_bytes(bytes([good[0] ^ 1]) + good[1:])
+            self.expect_refused(ext)
+            p.write_bytes(good)
+        arr = sorted((self.root / "streams" / "dz").glob("*.seg"))[0]
+        good = arr.read_bytes()
+        arr.write_bytes(good[:-4] + b"\0\0\0\0")
+        self.expect_refused("array row changed")
+        arr.write_bytes(good)
+
+    def test_swapped_index_hashed_as_valid(self):
+        """Index entries that point at each other's records, with every hash recomputed (G4)."""
+        gname = self.published()
+        sdir = self.root / "streams" / "events"
+        gd = self.root / "generations" / gname
+        m = json.loads((gd / "manifest.json").read_text())
+        seg = m["segments"]["events"][0]
+        offs = np.fromfile(sdir / seg["index"]["file"], dtype="<i8")
+        offs[[0, 1]] = offs[[1, 0]]
+        offs.tofile(sdir / seg["index"]["file"])
+        seg["index"]["sha256"] = S._sha_file(sdir / seg["index"]["file"])
+        self.rehash(gd, m)
+        self.expect_refused("swapped index")
+
+    def test_frame_and_json_disagree(self):
+        """An event line whose stored JSON repeats id or kind, hashed as valid: refused at reading (G4)."""
+        gname = self.published()
+        sdir = self.root / "streams" / "events"
+        gd = self.root / "generations" / gname
+        m = json.loads((gd / "manifest.json").read_text())
+        seg = m["segments"]["events"][0]
+        p = sdir / seg["file"]
+        lines = p.read_bytes().split(b"\n")
+        old = lines[0]
+        lines[0] = b'0\t0\t{"t":0,"kind":"war","id":1,' + old.split(b"{", 1)[1]
+        p.write_bytes(b"\n".join(lines))
+        offs = np.fromfile(sdir / seg["index"]["file"], dtype="<i8")
+        offs[1:] += len(lines[0]) - len(old)
+        offs.tofile(sdir / seg["index"]["file"])
+        seg["bytes"], seg["sha256"] = p.stat().st_size, S._sha_file(p)
+        seg["index"]["sha256"] = S._sha_file(sdir / seg["index"]["file"])
+        self.rehash(gd, m)
+        s = S.Store.open(self.root)
+        r = S.EventReader(self.root, s.manifest)
+        with self.assertRaises(S.StoreError):
+            r.get(0)
+        self.assertEqual(r.get(1)["id"], 1)
+        r.close()
+        s.close()
+
+    def rehash(self, gd, m):
+        (gd / "manifest.json").write_text(S._dumps(m))
+        g = json.loads((gd / "GENERATION.json").read_text())
+        g["files"]["manifest.json"] = S._sha_file(gd / "manifest.json")
+        (gd / "GENERATION.json").write_text(S._dumps(g))
+        (self.root / "CURRENT").write_text(S._dumps({"generation": gd.name,
+                                                     "sha256": S._sha_file(gd / "GENERATION.json")}))
+
+    def test_manifest_from_another_branch(self):
+        """Same tick, both branches' files present: the generation's parts must agree (G4)."""
+        s = self.history(4, saves=(2, 4))
+        s.close()
+        gens = sorted(p.name for p in (self.root / "generations").iterdir())
+        s = S.Store.open(self.root, generation=gens[0])                  # an earlier one: a new branch
+        w = s.writer("events")
+        for i in (2, 3):
+            w.append(i, ev(i, kind="raid"))
+        s.publish(archive(self.scratch, text="branch"))
+        s.close()
+        b0, b1 = (self.root / "generations" / g for g in (gens[1], sorted(
+            p.name for p in (self.root / "generations").iterdir() if p.name.startswith("b1"))[0]))
+        (b0 / "manifest.json").write_bytes((b1 / "manifest.json").read_bytes())
+        g = json.loads((b0 / "GENERATION.json").read_text())
+        g["files"]["manifest.json"] = S._sha_file(b0 / "manifest.json")
+        (b0 / "GENERATION.json").write_text(S._dumps(g))
+        (self.root / "CURRENT").write_text(S._dumps({"generation": b0.name,
+                                                     "sha256": S._sha_file(b0 / "GENERATION.json")}))
+        self.expect_refused("manifest from the other branch")
+
+    def test_current_mismatch_and_other_history(self):
+        self.published()
+        cur = json.loads((self.root / "CURRENT").read_text())
+        cur["sha256"] = "0" * 64
+        (self.root / "CURRENT").write_text(S._dumps(cur))
+        self.expect_refused("CURRENT names another GENERATION.json")
+
+
+class Crashes(Base):
+    def test_every_publication_step(self):
+        for step in ("sealed", "files", "generation", "renamed", "current"):
+            with self.subTest(step=step):
+                root = self.scratch / f"s-{step}"
+                s = S.Store.create(root, SPEC)
+                w = s.writer("events")
+                for i in range(3):
+                    w.append(i, ev(i))
+                s.publish(archive(self.scratch))
+                first = json.loads((root / "CURRENT").read_text())["generation"]
+                w = s.writer("events")
+                for i in range(3, 6):
+                    w.append(i, ev(i))
+                with self.assertRaises(S._Crash):
+                    s.publish(archive(self.scratch, text="2"), fail_at=step)
+                (root / "LOCK").unlink()                                 # the process died
+                s2 = S.Store.open(root)
+                cur = json.loads((root / "CURRENT").read_text())["generation"]
+                self.assertEqual(cur != first, step == "current")       # commit point: CURRENT's rename
+                self.assertEqual(len(S.EventReader(root, s2.manifest)), 6 if step == "current" else 3)
+                # continuing writes after the crash, then clean-up, leaves a complete, checkable store
+                w = s2.writer("events")
+                for i in range(len(S.EventReader(root, s2.manifest)), 7):
+                    w.append(i, ev(i))
+                s2.publish(archive(self.scratch, text="3"))
+                s2.cleanup()
+                s2.close()
+                s3 = S.Store.open(root)
+                self.assertEqual(len(S.EventReader(root, s3.manifest)), 7)
+                s3.close()
+
+
+class Branching(Base):
+    def test_branch_and_cleanup_keep_both_lines(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        for i in range(3):
+            w.append(i, ev(i))
+        a = s.publish(archive(self.scratch, text="A"))
+        w = s.writer("events")
+        for i in range(3, 6):
+            w.append(i, ev(i))
+        b = s.publish(archive(self.scratch, text="B"))
+        s.close()
+        before = {p.name: p.read_bytes() for p in (self.root / "streams" / "events").iterdir()}
+        s = S.Store.open(self.root, generation=a)                          # restore A: a new branch (G6)
+        self.assertNotEqual(s.branch, "b0")
+        w = s.writer("events")
+        for i in range(3, 5):
+            w.append(i, ev(i, kind="raid"))
+        c = s.publish(archive(self.scratch, text="C"))
+        removed = s.cleanup()
+        s.close()
+        self.assertEqual(removed, [])
+        for name, data in before.items():                                   # nothing of B's changed
+            self.assertEqual((self.root / "streams" / "events" / name).read_bytes(), data)
+        for g, n, kind in ((b, 6, "flood"), (c, 5, "raid")):
+            s = S.Store.open(self.root, generation=g)
+            r = S.EventReader(self.root, s.manifest)
+            self.assertEqual(len(r), n)
+            self.assertEqual(r.get(3)["kind"], kind)
+            r.close()
+            s.abandon()
+            s.close()
+
+    def test_cleanup_removes_only_unreferenced(self):
+        s = self.history(4, saves=(2, 4))
+        w = s.writer("events")
+        w.append(4, ev(4))
+        s.abandon()                                                          # an unfinished segment
+        (self.root / "generations" / ".tmp-x").mkdir()
+        removed = s.cleanup()
+        self.assertTrue(any(r.startswith("events/") for r in removed))
+        self.assertIn("generations/.tmp-x", removed)
+        s.close()
+        S.Store.open(self.root).close()
+
+    def test_cleanup_refused_while_open(self):
+        s = self.history(2, saves=(2,))
+        s.writer("events").append(2, ev(2))
+        with self.assertRaises(S.StoreError):
+            s.cleanup()
+        s.abandon()
+        s.close()
+
+
+class Identity(Base):
+    def test_archive_identity_checked(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        ident = s.next_identity()
+        s.publish(archive(self.scratch, text=json.dumps(ident)))
+        s.close()
+        s = S.Store.open(self.root)
+        S.Store.check_identity(s.manifest, ident)
+        with self.assertRaises(S.StoreError):
+            S.Store.check_identity(s.manifest, {**ident, "branch": "b9"})
+        s.close()
+
+
+class Lock(Base):
+    def test_one_process(self):
+        s = self.history(2, saves=(2,))
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)                                           # held
+        s.close()
+        S.Store.open(self.root).close()
+        (self.root / "LOCK").write_text("12345")                              # left by a crashed process
+        with self.assertRaises(S.StoreError) as e:
+            S.Store.open(self.root)
+        self.assertIn("12345", str(e.exception))
+
+
+class Fold(Base):
+    def test_fold_offset_saved_and_checked(self):
+        s = self.history(2, saves=(2,), rows=5)
+        s.set_fold("dz", 3)
+        with self.assertRaises(S.StoreError):
+            s.set_fold("dz", 9)
+        s.publish(archive(self.scratch, text="f"))
+        s.close()
+        s = S.Store.open(self.root)
+        r = S.ArrayReader(self.root, s.manifest, "dz")
+        self.assertEqual((r.fold, len(r)), (3, 5))                            # physical rows kept (G3)
+        s.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

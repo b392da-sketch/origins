@@ -1755,3 +1755,9 @@ The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing
   The technology candidate search grows as techniques accumulate, and is the first target of step 3.
 
 **Followed sample design settled (18 December 2026):** version 5, Codex review 058 closed (`967dc96`), all nine decisions made by Ben. It is built after the history store.
+
+**History store, piece 1 built (18 December 2026):** `origins/store.py`, the store and its checks, standalone, with 19 tests (Python 3.13, the pinned gate environment and Python 3.10). Two bugs were found by its own tests before commit:
+- a crashed save's temporary folder blocked the next save of the same name (temporary names are now unique);
+- three tests were wrong, not the store: an arithmetic slip, a replacement that matched nothing, and a reversal of identical bytes.
+
+Review request 059.
