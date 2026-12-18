@@ -671,5 +671,156 @@ class Review059(Base):
             S.Store.open(self.root)
 
 
+class Recheck059(Base):
+    """Codex's recheck of review 059: each remaining path reproduced, then fixed."""
+
+    # 1
+    def test_generation_and_branch_names_checked(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        for bad in (".tmp-retained", "../x", "a/b", "-x"):
+            with self.assertRaises(S.StoreError, msg=bad):
+                s.publish(archive(self.scratch), name=bad)
+        s.publish(archive(self.scratch))
+        s.close()
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root, branch="a/b")
+        self.assertFalse((self.root / "LOCK").exists())
+
+    def test_tmp_name_refused_before_writing(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch), name=".tmp-retained")
+        self.assertEqual(list((self.root / "generations").iterdir()), [])     # refused before anything is written
+        s.publish(archive(self.scratch))                                      # the open segment is still usable
+        s.cleanup()
+        s.close()
+        self.assertEqual(len(S.EventReader(self.root, S.Store.open(self.root).manifest)), 1)
+
+    # 2
+    def test_ordinary_event_cannot_be_sealed_late(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0, kind="outbreak"))
+        s.publish(archive(self.scratch))
+        w = s.writer("events")
+        with self.assertRaises(S.StoreError):
+            w.append_late(0, ev(0, kind="outbreak", ended=3))
+        w.append(1, ev(1))
+        s.publish(archive(self.scratch, text="2"))
+        s.close()
+        S.Store.open(self.root).close()                                       # what was published restores
+
+    def test_late_twice_and_wrong_kind_refused(self):
+        spec = {"events": {"kind": "events", "keep": ["outbreak", "plague"]}}
+        s = S.Store.create(self.root, spec)
+        w = s.writer("events")
+        w.hole(0, "outbreak")
+        w.append_late(0, ev(0, kind="outbreak"))
+        with self.assertRaises(S.StoreError):
+            w.append_late(0, ev(0, kind="outbreak"))                          # already sealed late
+        w.hole(1, "outbreak")
+        with self.assertRaises(S.StoreError):
+            w.append_late(1, ev(1, kind="plague"))                            # gap of another kind
+        with self.assertRaises(S.StoreError):
+            w.append_late(5, ev(5, kind="outbreak"))                          # not indexed
+        s.abandon()
+        s.close()
+
+    def test_two_late_entries_naming_one_line(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.hole(0, "outbreak")
+        w.hole(1, "outbreak")
+        s.set_kept("events", [0, 1])
+        s.publish(archive(self.scratch))
+        w = s.writer("events")
+        w.append_late(1, ev(1, kind="outbreak", ended=2))
+        s.set_kept("events", [0])
+        g = s.publish(archive(self.scratch, text="2"))
+        s.close()
+        gd = self.root / "generations" / g
+        m = json.loads((gd / "manifest.json").read_text())
+        n, f, o = m["late"]["events"][0]
+        m["kept"]["events"] = []
+        m["late"]["events"] = [[0, f, o], [1, f, o]]
+        Tampering.rehash(self, gd, m)
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)
+        self.assertFalse((self.root / "LOCK").exists())
+
+    # 3
+    def test_summaries_canonical(self):
+        s = self.history(2, saves=(2,))
+        a = S.content_digest(self.root, s.manifest, summaries={"3": [1], "12": [2]})
+        b = S.content_digest(self.root, s.manifest, summaries={"12": [2], "3": [1]})
+        self.assertEqual(a, b)
+        s.close()
+
+    # 4
+    def test_partial_write_poisons_the_segment(self):
+        for stream, rows in (("events", None), ("dz", np.zeros((2, 3), "<f4"))):
+            with self.subTest(stream=stream):
+                root = self.scratch / f"p-{stream}"
+                s = S.Store.create(root, SPEC)
+                s.writer("events").append(0, ev(0))
+                first = s.publish(archive(self.scratch))
+                w = s.writer(stream)
+                real = w._f
+
+                class Partial:
+                    def write(self, b):
+                        real.write(b[:5])
+                        raise OSError(errno.ENOSPC, "injected")
+                w._f = Partial()
+                with self.assertRaises(OSError):
+                    w.append(1, ev(1)) if stream == "events" else w.append(rows)
+                w._f = real
+                with self.assertRaises(S.StoreError):
+                    w.append(1, ev(1)) if stream == "events" else w.append(rows)   # retry refused
+                with self.assertRaises(S.StoreError):
+                    s.publish(archive(self.scratch, text="2"))
+                s.close()
+                self.assertEqual(json.loads((root / "CURRENT").read_text())["generation"], first)
+                S.Store.open(root).close()
+
+    # 5
+    def test_failed_lock_write_leaves_no_lock(self):
+        s = self.history(1, saves=(1,))
+        s.close()
+        real = os.fdopen
+
+        def failing(fd, *a, **k):
+            f = real(fd, *a, **k)
+
+            class W:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *e):
+                    f.close()
+
+                def write(self, b):
+                    raise OSError(errno.ENOSPC, "injected")
+            return W()
+        with mock.patch.object(S.os, "fdopen", failing):
+            with self.assertRaises(OSError):
+                S.Store.open(self.root)
+        self.assertFalse((self.root / "LOCK").exists())
+        S.Store.open(self.root).close()
+
+    # 6
+    def test_identity_is_a_copy(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.publish(archive(self.scratch))
+        ident = s.next_identity()
+        s.writer("events").append(1, ev(1))
+        s.publish(archive(self.scratch, text="2"))
+        ident["parent"][1] = 99
+        self.assertEqual(s.manifest["parent"], ["b0", 1])
+        s.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,6 +36,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import types
 from pathlib import Path
 
@@ -45,6 +46,7 @@ FORMAT = 1
 MAGIC = b"ORIGSEG1"
 HEADER = 64                       # magic, then a JSON header padded with spaces to 64 bytes
 _KEYS = ("id", "t", "kind")
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")       # generation and branch names (Codex recheck 059, 1)
 
 
 class StoreError(Exception):
@@ -115,11 +117,18 @@ class _ArrayWriter:
             raise StoreError(f"header too long for {path}")
         self._f = open(self.path, "xb")
         self._h = hashlib.sha256()
+        self.broken = False
         self._write(MAGIC + head.ljust(HEADER - len(MAGIC), b" "))
         self.rows = 0
 
     def _write(self, b):
-        self._f.write(b)
+        if self.broken:
+            raise StoreError(f"{self.path}: an earlier write failed; this segment cannot be continued")
+        try:
+            self._f.write(b)
+        except BaseException:
+            self.broken = True                     # part of the record may be on disk (Codex recheck 059, 4)
+            raise
         self._h.update(b)
 
     def append(self, rows):
@@ -128,6 +137,8 @@ class _ArrayWriter:
         self.rows += a.shape[0]
 
     def seal(self):
+        if self.broken:
+            raise StoreError(f"{self.path}: an earlier write failed; the segment cannot be sealed")
         self._f.flush()
         os.fsync(self._f.fileno())
         self._f.close()
@@ -143,6 +154,9 @@ class _EventWriter:
         self.keep = set(keep)                          # kinds that may be kept in memory and sealed late
         self._f = open(self.path, "xb")
         self._h = hashlib.sha256()
+        self.broken = False
+        self.gap_lookup = None                         # set by the store: number -> (code, offset) in sealed segments
+        self.late_done = set()                         # numbers already sealed late (sealed segments and this one)
         self._pos = 0
         self.offs = array.array("q")                   # compact: 8 + 2 bytes an event (Codex review 059, finding 7)
         self.codes = array.array("H")
@@ -165,7 +179,13 @@ class _EventWriter:
         body = {k: v for k, v in e.items() if k not in ("id", "kind")}
         b = f"{number}\t{code}\t".encode() + _dumps(body).encode() + b"\n"
         off = self._pos
-        self._f.write(b)
+        if self.broken:
+            raise StoreError(f"{self.path}: an earlier write failed; this segment cannot be continued")
+        try:
+            self._f.write(b)
+        except BaseException:
+            self.broken = True                     # part of the line may be on disk (Codex recheck 059, 4)
+            raise
         self._h.update(b)
         self._pos += len(b)
         return off, code
@@ -197,10 +217,27 @@ class _EventWriter:
         """A kept event, sealed now with its final contents (publication checks that it was a gap)."""
         if e.get("kind") not in self.keep:
             raise StoreError(f"event {number}: kind {e.get('kind')!r} is not a kept kind")
+        number = int(number)
+        if number in self.late_done:
+            raise StoreError(f"event {number} has already been sealed late")
+        j = number - self.first
+        if 0 <= j < len(self.offs):
+            code, off = self.codes[j], self.offs[j]
+        elif 0 <= number < self.first and self.gap_lookup is not None:
+            code, off = self.gap_lookup(number)
+        else:
+            raise StoreError(f"event {number} is not indexed")
+        if off != -1:
+            raise StoreError(f"event {number} has an ordinary index entry; only a gap can be sealed late")
+        if self.kinds[code] != e["kind"]:
+            raise StoreError(f"event {number}: the gap is of kind {self.kinds[code]!r}, the event {e['kind']!r}")
         off, _ = self._line(number, e)
-        self.late.append((int(number), off))
+        self.late.append((number, off))
+        self.late_done.add(number)
 
     def seal(self):
+        if self.broken:
+            raise StoreError(f"{self.path}: an earlier write failed; the segment cannot be sealed")
         self._f.flush()
         os.fsync(self._f.fileno())
         self._f.close()
@@ -215,6 +252,39 @@ class _EventWriter:
                 "index": {"file": idx.name, "bytes": idx.stat().st_size, "sha256": _sha_file(idx)},
                 "kinds_file": {"file": kin.name, "bytes": kin.stat().st_size, "sha256": _sha_file(kin)},
                 "late": [[n, o] for n, o in self.late]}
+
+
+class _Index:
+    """The index and kind files of an event stream's listed segments, memory-mapped; `entry(n)` gives an event's
+    (kind code, offset), offset -1 for a gap. Segment starts are one NumPy array (Codex recheck 059, 7)."""
+
+    def __init__(self, sdir, segs):
+        self.segs = segs
+        self.offs = [np.memmap(sdir / s["index"]["file"], dtype="<i8", mode="r") if s["rows"] else
+                     np.zeros(0, "<i8") for s in segs]
+        self.codes = [np.memmap(sdir / s["kinds_file"]["file"], dtype="<u2", mode="r") if s["rows"] else
+                      np.zeros(0, "<u2") for s in segs]
+        self.starts = np.array([s["first"] for s in segs], dtype=np.int64)
+        self.n = sum(s["rows"] for s in segs)
+
+    def entry(self, n):
+        if not 0 <= n < self.n:
+            raise StoreError(f"event {n} is beyond the index")
+        k = int(np.searchsorted(self.starts, n, side="right") - 1)
+        j = n - int(self.starts[k])
+        return int(self.codes[k][j]), int(self.offs[k][j])
+
+
+def _check_named(index, kinds, keep, kept, late, stream):
+    """Every kept or late number is a gap of a kept kind (finding 2)."""
+    for n in sorted(set(kept) | set(late)):
+        code, off = index.entry(n)
+        what = "kept" if n in kept else "late"
+        if off != -1:
+            raise StoreError(f"{stream}: event {n} is listed as {what} but has an ordinary index entry")
+        if kinds[code] not in keep:
+            raise StoreError(f"{stream}: event {n} is listed as {what} but its kind {kinds[code]!r} is not a "
+                             "kept kind")
 
 
 # ---------------------------------------------------------------- the store
@@ -249,8 +319,12 @@ class Store:
         except FileExistsError:
             raise StoreError(f"{p} exists (held by process {p.read_text().strip() or '?'}); "
                              "if that process has ended, remove the lock by hand")
-        with os.fdopen(fd, "w") as f:
-            f.write(str(os.getpid()))
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+        except BaseException:
+            p.unlink()                                 # not acquired: leave no lock behind (Codex recheck 059, 5)
+            raise
         self._locked = True
 
     def _need_lock(self, what):
@@ -324,6 +398,8 @@ class Store:
             if branch is not None:
                 if branch in used:
                     raise StoreError(f"branch {branch} already exists")
+                if not _NAME.fullmatch(branch):
+                    raise StoreError(f"branch name {branch!r}: letters, digits, '-' and '_' only")
                 s.branch = branch
             elif max(same) != m["number"]:
                 s.branch = next(f"b{i}" for i in range(1, 10 ** 6) if f"b{i}" not in used)
@@ -355,6 +431,8 @@ class Store:
             w = _ArrayWriter(path, spec["dtype"], spec["width"])
         else:
             w = _EventWriter(path, self.count(stream), self.kinds, spec.get("keep", ()))
+            w.gap_lookup = _Index(self.streams_dir / stream, self.segments[stream]).entry
+            w.late_done = {n for n, _, _ in self.late.get(stream, [])}
         self._writers[stream] = w
         return w
 
@@ -367,7 +445,8 @@ class Store:
     def next_identity(self):
         """The identity the next published generation will have, for the caller to write into its archive before
         publishing (G4: the archive records it; a restore checks it with `check_identity`)."""
-        return {"history": self.history, "branch": self.branch, "number": self.number + 1, "parent": self.parent}
+        return copy.deepcopy({"history": self.history, "branch": self.branch, "number": self.number + 1,
+                              "parent": self.parent})
 
     @staticmethod
     def check_identity(manifest, recorded):
@@ -393,7 +472,12 @@ class Store:
 
     def publish(self, files, identity_extra=None, name=None, fail_at=None):
         """Seal the open segments and publish one generation holding `files` ({name: path}), durably and atomically
-        (G5). Returns the generation's name. `fail_at` stops at a named step (crash tests only)."""
+        (G5). Returns the generation's name. `fail_at` stops at a named step (crash tests only).
+
+        If this raises, the caller must not treat the generation as durable nor discard its previous copy. A failure
+        before CURRENT's rename leaves CURRENT at the previous generation; a failure in the final flush of the root
+        folder leaves the new, complete generation visible but its durability unknown. Either way the instance
+        refuses further publication until it is closed and reopened."""
         self._need_lock("publishing")
 
         def step(s):
@@ -432,6 +516,8 @@ class Store:
         step("sealed")
         number = self.number + 1
         gname = name or f"{self.branch}-{number:06d}"
+        if not _NAME.fullmatch(gname) or gname.startswith(".tmp-"):
+            raise StoreError(f"generation name {gname!r}: letters, digits, '-' and '_' only, not starting with '.'")
         final = self.gens_dir / gname
         if final.exists():
             raise StoreError(f"generation {gname} exists")
@@ -441,6 +527,11 @@ class Store:
                     "kept": copy.deepcopy(self.kept), "kinds": list(self.kinds),
                     "extra": copy.deepcopy(identity_extra or {})}
         self._check_structure(manifest)               # what is published must itself pass the structural rules
+        for stream, spec in self.spec.items():
+            if spec["kind"] == "events":
+                _check_named(_Index(self.streams_dir / stream, segments[stream]), self.kinds,
+                             set(spec.get("keep", ())), self.kept.get(stream, []),
+                             [n for n, _, _ in late.get(stream, [])], stream)
         tmp = self.gens_dir / f".tmp-{gname}-{os.urandom(4).hex()}"      # never reused after a crash
         tmp.mkdir()
         hashes = {}
@@ -605,50 +696,40 @@ class Store:
         late = {n: (f, o) for n, f, o in m.get("late", {}).get(stream, [])}
         late_by_file = {}
         for n, (f, o) in late.items():
-            late_by_file.setdefault(f, {})[o] = n
-        maps, expect = [], 0
+            if o in late_by_file.setdefault(f, {}):
+                raise StoreError(f"{stream}: late events {late_by_file[f][o]} and {n} name the same line ({f}, {o})")
+            late_by_file[f][o] = n
+        expect = 0
         for seg in segs:
             p = sdir / seg["file"]
             for key in ("index", "kinds_file"):
                 self._bytes(sdir / seg[key]["file"], seg[key])
-            offs = np.memmap(sdir / seg["index"]["file"], dtype="<i8", mode="r") if seg["rows"] else \
-                np.zeros(0, "<i8")
-            codes = np.memmap(sdir / seg["kinds_file"]["file"], dtype="<u2", mode="r") if seg["rows"] else \
-                np.zeros(0, "<u2")
-            if seg["first"] != expect or len(offs) != seg["rows"] or len(codes) != seg["rows"]:
-                raise StoreError(f"{p}: index does not cover events {expect}.. in order ({seg['rows']} rows)")
-            if len(codes) and int(codes.max()) >= len(kinds):
-                raise StoreError(f"{p}: kind code beyond the kind table")
-            maps.append((seg, offs, codes))
+            if seg["first"] != expect:
+                raise StoreError(f"{p}: index does not cover events {expect}.. in order")
             expect += seg["rows"]
-        starts = [seg["first"] for seg, _, _ in maps]
-
-        def entry(n):
-            if not 0 <= n < expect:
-                raise StoreError(f"{stream}: event {n} is beyond the index")
-            k = int(np.searchsorted(starts, n, side="right") - 1)
-            seg, offs, codes = maps[k]
-            return int(codes[n - seg["first"]]), int(offs[n - seg["first"]])
-
-        for n in sorted(kept | set(late)):                 # every named gap is a gap of a kept kind
-            code, off = entry(n)
-            what = "kept" if n in kept else "late"
-            if off != -1:
-                raise StoreError(f"{stream}: event {n} is listed as {what} but has an ordinary index entry")
-            if kinds[code] not in keep:
-                raise StoreError(f"{stream}: event {n} is listed as {what} but its kind {kinds[code]!r} is not a "
-                                 "kept kind")
+        index = _Index(sdir, segs)
+        for seg, offs, codes in zip(segs, index.offs, index.codes):
+            if len(offs) != seg["rows"] or len(codes) != seg["rows"]:
+                raise StoreError(f"{sdir / seg['file']}: index has {len(offs)} offsets and {len(codes)} kinds for "
+                                 f"{seg['rows']} rows")
+            for j in range(0, len(codes), 1 << 16):
+                if int(codes[j:j + (1 << 16)].max()) >= len(kinds):
+                    raise StoreError(f"{sdir / seg['file']}: kind code beyond the kind table")
+        maps = list(zip(segs, index.offs, index.codes))
+        entry = index.entry
+        _check_named(index, kinds, keep, kept, late, stream)
         for seg, offs, codes in maps:
             p = sdir / seg["file"]
             if not p.is_file():
                 raise StoreError(f"{p} is missing")
             if p.stat().st_size != seg["bytes"]:
                 raise StoreError(f"{p} has {p.stat().st_size} bytes, the manifest {seg['bytes']}")
-            for i in np.flatnonzero(offs == -1).tolist():   # every gap resolves exactly once
-                n = seg["first"] + i
-                if (n in kept) == (n in late):
-                    raise StoreError(f"{p}: event {n} is a gap that is "
-                                     f"{'both kept and late' if n in kept else 'neither kept nor sealed late'}")
+            for j in range(0, len(offs), 1 << 16):           # every gap resolves exactly once; bounded chunks
+                for i in np.flatnonzero(offs[j:j + (1 << 16)] == -1).tolist():
+                    n = seg["first"] + j + i
+                    if (n in kept) == (n in late):
+                        raise StoreError(f"{p}: event {n} is a gap that is "
+                                         f"{'both kept and late' if n in kept else 'neither kept nor sealed late'}")
             lpos = dict(late_by_file.get(seg["file"], {}))
             want = self._expected(offs, codes, seg["first"])
             h = hashlib.sha256()
@@ -847,6 +928,6 @@ def content_digest(store_root, manifest, kept=None, summaries=None):
             r = ArrayReader(store_root, manifest, stream)
             for chunk in r.rows():
                 h.update(np.ascontiguousarray(chunk).tobytes())
-    sb = _dumps(summaries).encode()
+    sb = json.dumps(summaries, separators=(",", ":"), sort_keys=True).encode()     # canonical (recheck 059, 3)
     h.update(len(sb).to_bytes(8, "little") + sb)
     return h.hexdigest()
