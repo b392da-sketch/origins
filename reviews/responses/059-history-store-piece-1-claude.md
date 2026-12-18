@@ -86,3 +86,21 @@ Limits, stated plainly:
 Two existing tests changed. The crash test now also marks the "dead" instance unlocked, because a live, locked instance correctly excludes others. The lock-write test now injects at the new steps.
 
 60 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.
+
+## After Codex's fifth recheck (`af4a53e`)
+
+**Claude, 18 December 2026.** I reproduced all three ownership failures, and each new test fails on `6c95b59`.
+
+| | Failure | Fix | Test |
+|---|---|---|---|
+| 5a | Another thread's open can reclaim a lock that is still being taken | Acquisition (the registry check, linking and setting the owner) runs under one process-wide `threading.Lock`, so no thread can see a lock half taken. That lock is replaced in a forked child (`os.register_at_fork`), in case another thread held it at the fork. A live instance in this process that holds the lock still refuses others. | `test_overlapping_open_in_another_thread`: A is paused right after linking; B waits, then is refused; A owns the store |
+| 5b | A forked child can publish and release through an inherited instance | Each instance records the process id that took its lock. Writing, publishing, clean-up, kept and fold changes are refused in any other process, and `close` in a child only forgets the copy and never removes the parent's lock. | `test_forked_child_cannot_write_or_release` (a real fork): the child cannot open a writer, publish or open afresh, and its `close` leaves `LOCK`; the parent then publishes |
+| 5c | When the lock vanishes on every attempt, `open` returns without a lock | The attempt loop ends in an explicit refusal unless a link succeeded; ownership is set only after a successful link | `test_lock_vanishing_on_every_attempt_is_not_acquired` (Codex's injection on every attempt); a normal open afterwards succeeds |
+
+**Private lock files.** Codex is right that my earlier claim that they are removed on every path was too broad: an interrupt can leave one behind. Such a file never blocks an open. `cleanup()` now removes any left, and the private name now includes the owner. (`test_cleanup_removes_private_lock_files`)
+
+**Kept traceback.** Confirmed as stated: while a caller keeps an interrupted call's traceback, the instance in it lives, and its lock counts as held. I left this as a limit, since treating a live, locked instance as abandoned would reopen 5a.
+
+Threads: the lock makes acquisition safe across threads. A store instance itself is still for one thread at a time, as before.
+
+64 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.

@@ -977,5 +977,122 @@ class Recheck059Fourth(Base):
         self.assertEqual((self.root / "LOCK").read_text(), "12345@elsewhere")
 
 
+class Recheck059Fifth(Base):
+    """Codex's fifth recheck of review 059: exclusive ownership."""
+
+    def published_store(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.publish(archive(self.scratch))
+        s.close()
+
+    # 5a
+    def test_overlapping_open_in_another_thread(self):
+        import threading
+        self.published_store()
+        real = os.link
+        linked, go = threading.Event(), threading.Event()
+
+        def paused(src, dst):
+            real(src, dst)
+            if threading.current_thread().name == "A":
+                linked.set()
+                go.wait(5)
+        results = {}
+
+        def opener(tag):
+            try:
+                results[tag] = S.Store.open(self.root)
+            except S.StoreError as e:
+                results[tag] = e
+        with mock.patch.object(S.os, "link", paused):
+            a = threading.Thread(target=opener, args=("A",), name="A")
+            a.start()
+            self.assertTrue(linked.wait(5))
+            b = threading.Thread(target=opener, args=("B",), name="B")
+            b.start()
+            b.join(0.5)
+            self.assertTrue(b.is_alive())                                  # B waits: acquisition is one step
+            go.set()
+            a.join(5)
+            b.join(5)
+        self.assertIsInstance(results["A"], S.Store)
+        self.assertIsInstance(results["B"], S.StoreError)                  # A holds it
+        results["A"].close()
+
+    # 5b
+    def test_forked_child_cannot_write_or_release(self):
+        if not hasattr(os, "fork"):
+            self.skipTest("POSIX fork only")
+        self.published_store()
+        s = S.Store.open(self.root)
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:                                                       # the child
+            code = 0
+            try:
+                try:
+                    s.writer("events")
+                    code |= 1
+                except S.StoreError:
+                    pass
+                try:
+                    s.publish(archive(self.scratch, text="child"), name="child")
+                    code |= 2
+                except S.StoreError:
+                    pass
+                try:
+                    S.Store.open(self.root)
+                    code |= 4
+                except S.StoreError:
+                    pass
+                s.close()                                                  # must not release the parent's lock
+            except BaseException:
+                code |= 8
+            os.write(w, bytes([code]))
+            os._exit(0)
+        os.close(w)
+        code = os.read(r, 1)[0]
+        os.close(r)
+        os.waitpid(pid, 0)
+        self.assertEqual(code, 0)
+        self.assertTrue((self.root / "LOCK").exists())                    # the parent still holds it
+        self.assertFalse((self.root / "generations" / "child").exists())
+        s.writer("events").append(1, ev(1))
+        s.publish(archive(self.scratch, text="parent"))
+        s.close()
+
+    # 5c
+    def test_lock_vanishing_on_every_attempt_is_not_acquired(self):
+        self.published_store()
+        lock = self.root / "LOCK"
+        real_link, real_read = os.link, S.Path.read_text
+
+        def link(src, dst):
+            if Path(dst) == lock:
+                lock.write_text("competitor")
+                raise FileExistsError(dst)
+            return real_link(src, dst)
+
+        def read(path, *a, **k):
+            if path == lock:
+                lock.unlink()
+                raise FileNotFoundError(path)
+            return real_read(path, *a, **k)
+        with mock.patch.object(S.os, "link", link), mock.patch.object(S.Path, "read_text", read):
+            with self.assertRaises(S.StoreError):
+                S.Store.open(self.root)
+        self.assertFalse(lock.exists())
+        S.Store.open(self.root).close()
+
+    def test_cleanup_removes_private_lock_files(self):
+        self.published_store()
+        (self.root / ".LOCK-1@x-0000").write_text("1@x")
+        s = S.Store.open(self.root)
+        self.assertIn(".LOCK-1@x-0000", s.cleanup())
+        self.assertEqual(list(self.root.glob(".LOCK-*")), [])
+        s.close()
+
+
 if __name__ == "__main__":
     unittest.main()

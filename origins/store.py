@@ -38,6 +38,7 @@ import json
 import os
 import re
 import socket
+import threading
 import types
 import weakref
 from pathlib import Path
@@ -54,6 +55,16 @@ def _owner():
 
 
 _HELD = {}                                           # store root -> weak reference to the instance claiming it
+_ACQUIRE = threading.Lock()                          # lock acquisition is one step within this process
+
+
+def _after_fork_in_child():
+    global _ACQUIRE
+    _ACQUIRE = threading.Lock()                      # another thread may have held it at the fork
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")       # generation and branch names (Codex recheck 059, 1)
 
 
@@ -318,6 +329,7 @@ class Store:
         self.kinds = []
         self.kept = {}
         self._failed = False
+        self._pid = None
         self._gaps = {}                                # stream -> event numbers that are gaps not yet sealed late
 
     # ---- lock (G6)
@@ -325,45 +337,62 @@ class Store:
         """Take the store's lock (G6). The lock file is published whole by a hard link, so it always names its owner
         as process@host. An interrupt can arrive between any two steps, so no handler can stop a lock outliving a
         failed acquisition; instead this process keeps a weak reference to the instance that claims each store, and
-        a lock naming this process with no live, locked instance behind it is left over from such an interrupt and
-        is reclaimed (recheck 4 of 059). A lock naming any other process is refused: if that process has ended, the
-        lock is removed by hand, as the contract says."""
+        a lock naming this process with no live instance behind it is left over from such an interrupt and is
+        reclaimed (recheck 4 of 059). Acquisition is serialised within the process, so no other thread can see a
+        lock half taken (recheck 5, 5a). A lock naming any other process is refused: if that process has ended, the
+        lock is removed by hand, as the contract says. An instance only acts for the process that took its lock, so
+        a forked child can neither write through it nor release it (recheck 5, 5b)."""
         p = self.root / "LOCK"
         key = str(self.root.resolve())
-        held = _HELD.get(key)
-        held = held() if held is not None else None
-        if held is not None and held is not self and held._locked:
-            raise StoreError(f"{p} is held by another open instance in this process")
-        _HELD[key] = weakref.ref(self)                 # claim first: an interrupt after this leaves a reclaimable lock
-        tmp = self.root / f".LOCK-{os.urandom(4).hex()}"
-        try:
-            me = _owner()
-            tmp.write_text(me)
-            for attempt in (0, 1):
-                try:
-                    os.link(tmp, p)
-                    break
-                except FileExistsError:
-                    try:
-                        owner = p.read_text().strip()
-                    except FileNotFoundError:
-                        continue                       # released meanwhile: try again
-                    if owner != me or attempt:
-                        raise StoreError(f"{p} exists (held by {owner or '?'}); "
-                                         "if that process has ended, remove the lock by hand")
-                    p.unlink()                         # this process's own leftover: no live instance holds it
-            self._locked = True
-        finally:
+        me = _owner()
+        with _ACQUIRE:
+            held = _HELD.get(key)
+            held = held() if held is not None else None
+            if held is not None and held is not self and held._locked:
+                # no other thread can be part-way through acquiring: _ACQUIRE is held
+                raise StoreError(f"{p} is held by another live instance in this process")
+            _HELD[key] = weakref.ref(self)
+            tmp = self.root / f".LOCK-{me}-{os.urandom(4).hex()}"
             try:
-                tmp.unlink()
-            except FileNotFoundError:
-                pass
+                tmp.write_text(me)
+                for _ in range(3):
+                    try:
+                        os.link(tmp, p)
+                        break
+                    except FileExistsError:
+                        try:
+                            owner = p.read_text().strip()
+                        except FileNotFoundError:
+                            continue                   # released meanwhile: try again
+                        if owner != me:
+                            raise StoreError(f"{p} exists (held by {owner or '?'}); "
+                                             "if that process has ended, remove the lock by hand")
+                        p.unlink()                     # this process's leftover: no live instance holds it
+                else:                                  # never linked: not acquired (recheck 5, 5c)
+                    raise StoreError(f"{p}: the lock kept changing hands; not acquired")
+                self._locked = True
+                self._pid = os.getpid()
+            except BaseException:
+                if _HELD.get(key) is not None and _HELD[key]() is self:
+                    del _HELD[key]
+                raise
+            finally:
+                try:
+                    tmp.unlink()
+                except FileNotFoundError:
+                    pass
 
     def _need_lock(self, what):
+        if self._locked and self._pid != os.getpid():
+            raise StoreError(f"{what}: this instance's lock belongs to process {self._pid}, not this one")
         if not self._locked:
             raise StoreError(f"{what} needs the store's lock (this instance does not hold it)")
 
     def close(self):
+        if self._locked and self._pid != os.getpid():
+            self._locked = False                       # a forked child's copy: the lock is the parent's to release
+            self._writers = {}
+            return
         if self._writers:
             raise StoreError(f"closing with open segments: {sorted(self._writers)}; publish or abandon first")
         if self._locked:
@@ -861,6 +890,12 @@ class Store:
                 d.rmdir()
                 removed.append(f"generations/{d.name}")
         _fsync_dir(self.gens_dir)
+        for p in self.root.glob(".LOCK-*"):              # private lock files left by interrupted acquisitions
+            try:
+                p.unlink()
+                removed.append(p.name)
+            except FileNotFoundError:
+                pass
         return sorted(removed)
 
 
