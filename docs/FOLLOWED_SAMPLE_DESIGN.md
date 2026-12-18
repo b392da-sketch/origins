@@ -1,6 +1,6 @@
 # The followed sample: design (option C)
 
-**Claude, 14 December 2026. Version 3, revised after Codex's recheck of 058. Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
+**Claude, 18 December 2026. Version 4, revised after Codex's second recheck of 058 (version 3: 14 December, after the first recheck). Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
 
 Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") is answered point by point here.
 
@@ -92,11 +92,18 @@ The rule, which never changes the group's draws:
 
 **The frame.**
 - The polity stratum covers polities of tier 1 and above with at least one eligible woman (20–45) in their group bands.
-- Polities with no eligible woman are outside the frame for that cohort. So are sub-chiefdom groupings (in the outside stratum) and individual bands. Their population is reported as uncovered.
+- **The outside stratum** covers every eligible woman in a group band that belongs to no tier-1+ polity: in sub-chiefdom groupings (tier 0) or in no grouping at all. Such women are covered through the outside draw, with their own chances. They are not uncovered.
+- **Uncovered** for a draw (Codex, second recheck of 058, finding 3):
+  - polities of tier 1 and above with no eligible woman in their group bands;
+  - individuals of individual bands (seats);
+  - outside regions given no places in that draw.
+
+  The report gives the covered eligible population of each stratum beside the whole population, and an estimate is called world-wide only for what the frame covered.
 
 **Stage 1: polities.**
 - Systematic PPS on population among the frame's polities.
 - **Certainty units:** a polity whose size is at least the sampling interval is taken with π<sub>i</sub> = 1. The interval is recomputed on the rest until none qualifies, then the remaining places are drawn by PPS.
+- **Shortfall:** when the frame holds no more polities than the draw's places (for example three chiefdoms against 15 places), every one is a certainty unit (π<sub>i</sub> = 1). The unused places are reported, not carried to another stratum or a later draw.
 - Every π<sub>i</sub> is recorded.
 - Draws follow the rotation of section 4 (decision 8).
 
@@ -141,19 +148,24 @@ The rule, which never changes the group's draws:
 
 **The budget** (Codex, recheck of 058, finding 4). The live sample counts every followed person alive: active groups, retired families, the outside stratum, and individuals linked at seats.
 - **The target** is 12,000 (Ben, 14 December 2026): about 7,500 active in polities, 2,500 outside, 2,000 retired. It is a target held by feedback, not a bound: rotations and partners can add people when no births are followed. Overshoot is reported as such.
-- **The feedback rule**, reproducible: at the start of each year, for each part (each active polity slot, each outside region, the retired pool), with live count *L* and target *T*:
+- **Each live person counts once, in one part** (Codex, second recheck of 058, finding 4): the part of their newest route that is still active (an active polity slot, or an outside region of an active group). If none is active, they belong to the retired pool. A person reached by several routes is listed under all of them, but counted only in that one part.
+- **The feedback rule**, reproducible: at the start of each year, for each part (each active polity slot, each outside region of an active group, the retired pool), with live count *L* and target *T*:
 
-  *q* = min(1, max(*q*<sub>min</sub>, (*T*/*L*)<sup>4</sup>)), with *q*<sub>min</sub> = 0.05.
+  *q* = 1 if *L* = 0; otherwise *q* = min(1, max(*q*<sub>min</sub>, (*T*/*L*)<sup>4</sup>)), with *q*<sub>min</sub> = 0.05.
 
   *q* never reaches 0, so every birth at risk has a positive chance, and the conditional 1/*q* totals stay defined.
-- **A hard limit** of 15,000 live followed people: while above it, new rotation groups are postponed and recorded as postponed. Partners are still taken in, so families stay whole.
+- **The *q* that governs a birth** is that of the mother's part at the start of the year, or the father's part when the mother is not followed. The child's record names that part and *q* as its risk set.
+- **The rotation threshold** of 15,000 live followed people (Ben, decision 9). It governs when rotations are admitted; it is not a cap on the population.
+  - A rotation due when the live count is 15,000 or more is postponed.
+  - It is made at the first yearly check at which the count is below 15,000, from the frame of that date. Both dates are recorded.
+  - Partners are still taken in and births still followed by thinning, so the count can pass 15,000 without any rotation (for example from 14,999 by two partners). That is recorded as overshoot, apart from the admission decision.
 - **Reported:** the live count by part over time, the overshoot against 12,000 (as overshoot, not breach), any postponement, and the operating range on the benchmark fixtures and long test runs.
 
 ## 5. Descendants: who stays followed
 
 Ben, 14 December 2026: thinning by chance.
 - Each child of a followed mother (or of a followed father whose partner is not followed) is followed with probability *q*.
-- *q* is set each year per part by the feedback rule of section 4, never below *q*<sub>min</sub> = 0.05.
+- *q* is set each year per part by the feedback rule of section 4, never below *q*<sub>min</sub> = 0.05. A birth uses the *q* of its mother's part (or the father's, when the mother is not followed).
 - The child records *q* and the risk set at that birth (section 3). As Codex shows, the product of a parent's chance and a realised *q* is not a marginal chance, and none is claimed.
 - Children not followed exist in the counts as everyone else does.
 - Partners are followed while the union lasts.
@@ -220,5 +232,5 @@ Each step is reviewed by Codex before the next.
    - **(a) Recommended:** a rotating panel. Every 100 years, 15 polities (from the whole frame, occupied ones included) with 20 anchors each, plus 100 outside anchors; each group active for 500 years, then retired. Each group is a probability sample of the world at its date.
    - **(b)** As in version 2: cohorts every 500 years refill only empty places. Simpler, but only the first cohort is a probability sample of its world; later ones describe vacancy-filling, not the population.
 9. **The live count:**
-   - **(a) Recommended:** 12,000 is a target held by the feedback rule (*q* never below 0.05), with a hard limit of 15,000 at which new rotation groups are postponed.
+   - **(a) Recommended:** 12,000 is a target held by the feedback rule (*q* never below 0.05), with a threshold of 15,000 at or above which new rotation groups are postponed (a rule for admitting rotations, not a population cap).
    - **(b)** Another limit Ben prefers.

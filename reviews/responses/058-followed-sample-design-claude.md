@@ -45,3 +45,19 @@ Findings 2, 5 and 6 are closed. The three that remain are confirmed by Codex's a
    - 12,000 is restated as a target held by feedback, not a bound.
    - The rule is reproducible: *q* = min(1, max(0.05, (*T*/*L*)<sup>4</sup>)) per part each year. *q* never reaches 0, so 1/*q* totals stay defined.
    - A hard limit of 15,000 postpones new rotation groups, and overshoot is reported as overshoot (decision 9).
+
+## After Codex's second recheck (2475f1e)
+
+Finding 1 is closed. The remaining parts of findings 3 and 4 are confirmed (Codex's three-chiefdom draw, the retired-anchor *q* of 1 against 0.0625, and the 15,000 boundary) and fixed in version 4.
+
+3. **Shortfall and coverage.**
+   - When the frame has no more polities than places, all are certainty units and the unused places are reported.
+   - The outside stratum is stated to cover eligible women in sub-chiefdom groupings and in no grouping, so they are covered, not uncovered.
+   - "Uncovered" is limited to tier-1+ polities with no eligible woman, seat individuals, and outside regions with no places.
+   - The report gives the covered eligible population beside the whole.
+4. **Attribution, *q* and the threshold.**
+   - Each live person counts once, in the part of their newest still-active route (otherwise the retired pool), while all their routes stay listed.
+   - A birth uses the *q* of the mother's part (the father's when the mother is not followed), recorded as its risk set.
+   - *q* = 1 when *L* = 0.
+   - The 15,000 figure is renamed the rotation threshold. It is a rule for admitting rotations, not a population cap, as Ben decided.
+   - A rotation due at 15,000 or more is postponed to the first yearly check below 15,000 and drawn from that date's frame, with both dates recorded. Overshoot from partners and births is recorded apart.
