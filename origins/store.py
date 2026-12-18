@@ -1,8 +1,9 @@
 """The history store (docs/HISTORY_STORE_CONTRACT.md, version 4; approved by Ben on 14 December 2026).
 
 A history's growing record is kept as immutable segments beside its checkpoints, instead of being re-encoded into
-every save. This module is the store itself and its checks (build piece 1). It knows nothing of the simulation; later
-pieces connect `state.EventStore`, the compact, disease and polity logs, and the gate's worker to it.
+every save. This module is the store itself and its checks (build piece 1; revised after Codex review 059). It knows
+nothing of the simulation; later pieces connect `state.EventStore`, the compact, disease and polity logs, and the
+gate's worker to it.
 
 Layout of a store folder:
 
@@ -14,19 +15,24 @@ Layout of a store folder:
 Streams are of two kinds (G4, section 4):
 - "events": lines framed as  number TAB kind-code TAB json-without-id-and-kind NEWLINE.  The frame is the only place
   the event's number and kind are stored; the reader rebuilds the event with keys id, t, kind, then the rest, so it
-  is byte-identical (compact JSON) to the event written. An index of byte offsets (.idx, int64) and kind codes (.kind,
-  uint16) accompanies each segment. Events sealed after later numbers were passed (outbreaks that ended) are written
-  into the newest segment and listed in the manifest's late table.
+  is byte-identical (compact JSON) to the event written. Each segment has an index of byte offsets (.idx, int64) and
+  kind codes (.kind, uint16). Events of the stream's kept kinds (spreading outbreaks) are indexed gaps while they
+  change: listed as kept, their dicts in the caller's checkpoint; when they end they are sealed late into the newest
+  segment and listed in the late table.
 - "array": raw rows of a fixed dtype and width after a fixed header; the row count follows from the size.
 
-A generation's manifest names every segment it uses with its records, bytes and SHA-256; GENERATION.json binds the
-generation's identity (history, branch, number, parent) to the hashes of its files; the archive and the manifest carry
-the identity too, and CURRENT names the generation and the hash of its GENERATION.json. Every restore checks every
-named byte and the event frames against the index (G4). Publication is durable and atomic at the rename of CURRENT
-(G5). Nothing a complete generation names is ever moved or changed; clean-up removes only what no complete generation
-names, under the lock (G6). The content digest is defined over the logical records in order, the same however the
+A generation's manifest names every segment it uses with its records, bytes and SHA-256. GENERATION.json binds the
+generation's identity (history, branch, number, parent) to the hashes of all its files, the manifest included; the
+caller writes the identity into its archive (`next_identity`) and checks it (`check_identity`); CURRENT names the
+generation and the hash of its GENERATION.json. Every restore checks every named byte, the event frames against the
+index, and every gap's kept or late entry (G4). Publication is durable and atomic at the rename of CURRENT (G5); a
+failed flush is an error, never ignored. Nothing a complete generation names is moved or changed; clean-up removes
+only what no generation names, refuses to run if any generation cannot be read and verified, and needs the lock (G6).
+The content digest is defined over the logical records in order, framed by stream and count, the same however the
 history was segmented (G7).
 """
+import array
+import copy
 import hashlib
 import json
 import os
@@ -45,37 +51,48 @@ class StoreError(Exception):
     """A store that cannot be used as asked: names the file or rule at fault."""
 
 
+class _Crash(Exception):
+    """A stop injected at a named publication step (crash tests only)."""
+
+
 def _dumps(x):
     return json.dumps(x, separators=(",", ":"))
 
 
 def _fsync_dir(p):
-    try:
-        fd = os.open(str(p), os.O_RDONLY)
-    except OSError:                                   # Windows cannot open folders; renames there are durable
+    """Flush a folder's entries. On POSIX any failure is an error (G5). Windows cannot open a folder for flushing;
+    there the renames that matter are made with write-through instead (`_replace`)."""
+    if os.name == "nt":
         return
+    fd = os.open(str(p), os.O_RDONLY)
     try:
         os.fsync(fd)
-    except OSError:
-        pass
     finally:
         os.close(fd)
 
 
-def _sha_file(p, upto=None):
+def _replace(src, dst):
+    """An atomic rename. On Windows, MoveFileExW with MOVEFILE_WRITE_THROUGH (os.replace passes no such flag);
+    whether that makes a folder rename durable on power loss is not verified (Codex review 059, finding 4)."""
+    if os.name == "nt":                                # pragma: no cover - not run on Linux; untested on Windows
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not k32.MoveFileExW(str(src), str(dst), 0x1 | 0x8):   # REPLACE_EXISTING | WRITE_THROUGH
+            raise OSError(ctypes.get_last_error(), f"rename {src} -> {dst} failed")
+        return
+    os.replace(src, dst)
+
+
+def _fsync_file(p):
+    with open(p, "rb+") as f:
+        os.fsync(f.fileno())
+
+
+def _sha_file(p):
     h = hashlib.sha256()
-    left = upto
     with open(p, "rb") as f:
-        while True:
-            n = 1 << 22 if left is None else min(1 << 22, left)
-            if n == 0:
-                break
-            b = f.read(n)
-            if not b:
-                break
+        for b in iter(lambda: f.read(1 << 22), b""):
             h.update(b)
-            if left is not None:
-                left -= len(b)
     return h.hexdigest()
 
 
@@ -106,11 +123,7 @@ class _ArrayWriter:
         self._h.update(b)
 
     def append(self, rows):
-        a = np.ascontiguousarray(rows, dtype=self.dtype)
-        if a.ndim == 1:
-            a = a.reshape(-1, self.width) if self.width > 1 else a.reshape(-1, 1)
-        if a.shape[1] != self.width:
-            raise StoreError(f"{self.path.name}: rows of width {a.shape[1]}, stream width {self.width}")
+        a = np.ascontiguousarray(rows, dtype=self.dtype).reshape(-1, self.width)
         self._write(a.tobytes())
         self.rows += a.shape[0]
 
@@ -118,20 +131,21 @@ class _ArrayWriter:
         self._f.flush()
         os.fsync(self._f.fileno())
         self._f.close()
-        _fsync_dir(self.path.parent)
         return {"file": self.path.name, "rows": self.rows, "bytes": self.path.stat().st_size,
                 "sha256": self._h.hexdigest()}
 
 
 class _EventWriter:
-    def __init__(self, path, first, kinds):
+    def __init__(self, path, first, kinds, keep):
         self.path = Path(path)
         self.first = int(first)
         self.kinds = kinds                             # the store's kind table, shared, appended to
+        self.keep = set(keep)                          # kinds that may be kept in memory and sealed late
         self._f = open(self.path, "xb")
         self._h = hashlib.sha256()
         self._pos = 0
-        self.offs, self.codes, self.numbers = [], [], []
+        self.offs = array.array("q")                   # compact: 8 + 2 bytes an event (Codex review 059, finding 7)
+        self.codes = array.array("H")
         self.late = []                                 # (number, offset) of events sealed after their number passed
 
     def _code(self, kind):
@@ -156,27 +170,33 @@ class _EventWriter:
         self._pos += len(b)
         return off, code
 
+    @property
+    def rows(self):
+        return len(self.offs)
+
     def append(self, number, e):
         """The next event in number order (G3)."""
-        expect = self.first + len(self.numbers)
+        expect = self.first + len(self.offs)
         if number != expect:
             raise StoreError(f"event {number} sealed out of order (expected {expect})")
         off, code = self._line(number, e)
         self.offs.append(off)
         self.codes.append(code)
-        self.numbers.append(number)
 
     def hole(self, number, kind):
         """A number whose event is kept in memory (a spreading outbreak): indexed, not yet written."""
-        expect = self.first + len(self.numbers)
+        if kind not in self.keep:
+            raise StoreError(f"event {number}: kind {kind!r} is not a kept kind")
+        expect = self.first + len(self.offs)
         if number != expect:
             raise StoreError(f"event {number} out of order (expected {expect})")
         self.offs.append(-1)
         self.codes.append(self._code(kind))
-        self.numbers.append(number)
 
     def append_late(self, number, e):
-        """An event whose number was passed while it was kept in memory, sealed now with its final contents."""
+        """A kept event, sealed now with its final contents (publication checks that it was a gap)."""
+        if e.get("kind") not in self.keep:
+            raise StoreError(f"event {number}: kind {e.get('kind')!r} is not a kept kind")
         off, _ = self._line(number, e)
         self.late.append((int(number), off))
 
@@ -186,13 +206,11 @@ class _EventWriter:
         self._f.close()
         idx = self.path.with_suffix(".idx")
         kin = self.path.with_suffix(".kind")
-        np.asarray(self.offs, dtype="<i8").tofile(idx)
-        np.asarray(self.codes, dtype="<u2").tofile(kin)
-        for p in (idx, kin):
-            with open(p, "rb+") as f:
-                os.fsync(f.fileno())
-        _fsync_dir(self.path.parent)
-        return {"file": self.path.name, "first": self.first, "rows": len(self.numbers),
+        np.frombuffer(self.offs, dtype=np.int64).astype("<i8").tofile(idx)
+        np.frombuffer(self.codes, dtype=np.uint16).astype("<u2").tofile(kin)
+        _fsync_file(idx)
+        _fsync_file(kin)
+        return {"file": self.path.name, "first": self.first, "rows": len(self.offs),
                 "bytes": self.path.stat().st_size, "sha256": self._h.hexdigest(),
                 "index": {"file": idx.name, "bytes": idx.stat().st_size, "sha256": _sha_file(idx)},
                 "kinds_file": {"file": kin.name, "bytes": kin.stat().st_size, "sha256": _sha_file(kin)},
@@ -204,11 +222,12 @@ class _EventWriter:
 class Store:
     """One history's store, used by one process at a time (G6).
 
-        s = Store.create(root, streams={"events": {"kind": "events"},
+        s = Store.create(root, streams={"events": {"kind": "events", "keep": ["outbreak"]},
                                         "dz": {"kind": "array", "dtype": "<f4", "width": 5}})
         w = s.writer("dz"); w.append(rows) ...
-        gen = s.publish({"archive.zip": path, ...}, identity_extra={...})
-        s = Store.open(root);  m = s.restore()          # checks every byte and frame (G4)
+        gen = s.publish({"world.zip": path, ...})
+        s.close()
+        s = Store.open(root)                       # checks every byte, frame and gap (G4); s.manifest
     """
 
     def __init__(self, root):
@@ -217,8 +236,10 @@ class Store:
         self.gens_dir = self.root / "generations"
         self._locked = False
         self._writers = {}
-        self.manifest = None            # the generation this process continues from (None: a new history)
+        self.manifest = None
         self.kinds = []
+        self.kept = {}
+        self._failed = False
 
     # ---- lock (G6)
     def _lock(self):
@@ -231,6 +252,10 @@ class Store:
         with os.fdopen(fd, "w") as f:
             f.write(str(os.getpid()))
         self._locked = True
+
+    def _need_lock(self, what):
+        if not self._locked:
+            raise StoreError(f"{what} needs the store's lock (this instance does not hold it)")
 
     def close(self):
         if self._writers:
@@ -253,53 +278,63 @@ class Store:
     def create(cls, root, streams):
         s = cls(root)
         s.root.mkdir(parents=True, exist_ok=False)
+        _fsync_dir(s.root.parent)
         s._lock()
-        s.streams_dir.mkdir()
-        s.gens_dir.mkdir()
-        for name, spec in streams.items():
-            (s.streams_dir / name).mkdir()
+        try:
+            s.streams_dir.mkdir()
+            s.gens_dir.mkdir()
+            for name, spec in streams.items():
+                if spec["kind"] not in ("events", "array"):
+                    raise StoreError(f"stream {name}: unknown kind {spec['kind']!r}")
+                (s.streams_dir / name).mkdir()
+                _fsync_dir(s.streams_dir / name)
+            _fsync_dir(s.streams_dir)
+            _fsync_dir(s.root)
+        except Exception:
+            s.close()
+            raise
         s.history = os.urandom(8).hex()               # not a simulation draw: the store's own identity
-        s.branch = "b0"
-        s.number = 0
-        s.parent = None
-        s.spec = {k: dict(v) for k, v in streams.items()}
+        s.branch, s.number, s.parent = "b0", 0, None
+        s.spec = copy.deepcopy(streams)
         s.segments = {k: [] for k in streams}
-        s.late = {}
-        s.fold = {}
-        s.kept = {}
-        _fsync_dir(s.root)
+        s.late, s.fold = {}, {}
         return s
 
     @classmethod
     def open(cls, root, generation=None, branch=None):
         """Open a store at CURRENT (or a named generation) and check it fully (G4). Continuing from a generation
-        that is not the newest of its branch, or naming `branch`, starts a new branch (G6)."""
+        that is not the newest of its branch, or naming `branch`, starts a new branch (G6). Any failure releases the
+        lock (Codex review 059, finding 5)."""
         s = cls(root)
         if not s.root.is_dir():
             raise StoreError(f"no store at {root}")
         s._lock()
         try:
             m = s.restore(generation)
+            gens = s._generations()
+            s.history, s.spec = m["history"], copy.deepcopy(m["streams_spec"])
+            s.segments = copy.deepcopy(m["segments"])
+            s.late = copy.deepcopy(m["late"])
+            s.fold = dict(m.get("fold", {}))
+            s.kept = copy.deepcopy(m.get("kept", {}))
+            s.kinds = list(m["kinds"])
+            s.parent = [m["branch"], m["number"]]
+            same = [g["number"] for g in gens if g["branch"] == m["branch"]] or [m["number"]]
+            used = {g["branch"] for g in gens}
+            if branch is not None:
+                if branch in used:
+                    raise StoreError(f"branch {branch} already exists")
+                s.branch = branch
+            elif max(same) != m["number"]:
+                s.branch = next(f"b{i}" for i in range(1, 10 ** 6) if f"b{i}" not in used)
+            else:
+                s.branch = m["branch"]
+            s.number = max([g["number"] for g in gens if g["branch"] == s.branch], default=m["number"])
+            s.manifest = m
         except Exception:
+            s.abandon()
             s.close()
             raise
-        s.history, s.spec = m["history"], m["streams_spec"]
-        s.segments = {k: list(v) for k, v in m["segments"].items()}
-        s.late = {k: [list(x) for x in v] for k, v in m["late"].items()}
-        s.fold = dict(m.get("fold", {}))
-        s.kept = {k: list(v) for k, v in m.get("kept", {}).items()}
-        s.kinds = list(m["kinds"])
-        s.parent = [m["branch"], m["number"]]
-        newest = max((g for g in s._complete() if g["branch"] == m["branch"]), key=lambda g: g["number"])
-        if branch is not None or newest["number"] != m["number"]:
-            used = {g["branch"] for g in s._complete()}
-            s.branch = branch or next(f"b{i}" for i in range(1, 10 ** 6) if f"b{i}" not in used)
-            if s.branch in used:
-                raise StoreError(f"branch {s.branch} already exists")
-        else:
-            s.branch = m["branch"]
-        s.number = max((g["number"] for g in s._complete() if g["branch"] == s.branch), default=m["number"])
-        s.manifest = m
         return s
 
     # ---- writing
@@ -311,6 +346,7 @@ class Store:
         return f"{self.branch}-{i:06d}"
 
     def writer(self, stream):
+        self._need_lock("writing")
         if stream in self._writers:
             return self._writers[stream]
         spec = self.spec[stream]
@@ -318,7 +354,7 @@ class Store:
         if spec["kind"] == "array":
             w = _ArrayWriter(path, spec["dtype"], spec["width"])
         else:
-            w = _EventWriter(path, self.count(stream), self.kinds)
+            w = _EventWriter(path, self.count(stream), self.kinds, spec.get("keep", ()))
         self._writers[stream] = w
         return w
 
@@ -326,11 +362,11 @@ class Store:
         """Records in a stream: sealed, plus those in its open segment."""
         n = sum(seg["rows"] for seg in self.segments[stream])
         w = self._writers.get(stream)
-        return n + (len(w.numbers) if isinstance(w, _EventWriter) else w.rows if w else 0)
+        return n + (w.rows if w else 0)
 
     def next_identity(self):
         """The identity the next published generation will have, for the caller to write into its archive before
-        publishing (G4: the archive records it, and a restore checks it with `check_identity`)."""
+        publishing (G4: the archive records it; a restore checks it with `check_identity`)."""
         return {"history": self.history, "branch": self.branch, "number": self.number + 1, "parent": self.parent}
 
     @staticmethod
@@ -342,10 +378,15 @@ class Store:
 
     def set_kept(self, stream, numbers):
         """Event numbers whose dicts are held in the generation's mutable part (spreading outbreaks, G2)."""
-        self.kept[stream] = sorted(int(n) for n in numbers)
+        self._need_lock("changing the kept list")
+        nums = [int(n) for n in numbers]
+        if len(set(nums)) != len(nums):
+            raise StoreError(f"{stream}: the kept list repeats a number")
+        self.kept[stream] = sorted(nums)
 
     def set_fold(self, stream, offset):
         """A reader's start offset over unchanged files (the polity log's fold, G2, G3)."""
+        self._need_lock("changing a fold")
         if not 0 <= offset <= self.count(stream):
             raise StoreError(f"fold offset {offset} outside {stream}'s {self.count(stream)} rows")
         self.fold[stream] = int(offset)
@@ -353,80 +394,117 @@ class Store:
     def publish(self, files, identity_extra=None, name=None, fail_at=None):
         """Seal the open segments and publish one generation holding `files` ({name: path}), durably and atomically
         (G5). Returns the generation's name. `fail_at` stops at a named step (crash tests only)."""
+        self._need_lock("publishing")
+
         def step(s):
             if fail_at == s:
                 raise _Crash(s)
-        for stream, w in sorted(self._writers.items()):
-            info = w.seal()
-            late = info.pop("late", [])
-            self.segments[stream].append(info)
-            if late:
-                self.late.setdefault(stream, []).extend([n, info["file"], o] for n, o in late)
+        if self._failed:
+            raise StoreError("an earlier publication failed; close and reopen the store")
+        segments = copy.deepcopy(self.segments)        # the previous manifest is never changed (finding 6)
+        late = copy.deepcopy(self.late)
+        dirs = set()
+        try:
+            for stream, w in sorted(self._writers.items()):
+                info = w.seal()
+                dirs.add(w.path.parent)
+                new_late = info.pop("late", [])
+                segments[stream].append(info)
+                if new_late:
+                    late.setdefault(stream, []).extend([n, info["file"], o] for n, o in new_late)
+            for d in sorted(dirs):
+                _fsync_dir(d)
+        except BaseException:
+            # The open segments cannot be trusted or continued: drop them (clean-up removes them) and refuse any
+            # further publication from this instance; the store on disk is still at its last generation.
+            self.abandon()
+            self._failed = True
+            raise
         self._writers = {}
+        self.segments, self.late = segments, late
+        try:
+            return self._publish_generation(files, identity_extra, name, step, segments, late)
+        except BaseException:
+            self._failed = True
+            raise
+
+    def _publish_generation(self, files, identity_extra, name, step, segments, late):
         step("sealed")
         number = self.number + 1
         gname = name or f"{self.branch}-{number:06d}"
         final = self.gens_dir / gname
         if final.exists():
             raise StoreError(f"generation {gname} exists")
+        identity = self.next_identity()
+        manifest = {"format": FORMAT, **identity, "streams_spec": copy.deepcopy(self.spec),
+                    "segments": copy.deepcopy(segments), "late": copy.deepcopy(late), "fold": dict(self.fold),
+                    "kept": copy.deepcopy(self.kept), "kinds": list(self.kinds),
+                    "extra": copy.deepcopy(identity_extra or {})}
+        self._check_structure(manifest)               # what is published must itself pass the structural rules
         tmp = self.gens_dir / f".tmp-{gname}-{os.urandom(4).hex()}"      # never reused after a crash
         tmp.mkdir()
-        identity = self.next_identity()
         hashes = {}
         for fname, src in sorted(files.items()):
+            if fname in ("manifest.json", "GENERATION.json"):
+                raise StoreError(f"{fname} is the store's own name")
             dst = tmp / fname
             with open(src, "rb") as a, open(dst, "wb") as b:
-                while True:
-                    chunk = a.read(1 << 22)
-                    if not chunk:
-                        break
+                for chunk in iter(lambda: a.read(1 << 22), b""):
                     b.write(chunk)
                 b.flush()
                 os.fsync(b.fileno())
             hashes[fname] = _sha_file(dst)
         step("files")
-        manifest = {"format": FORMAT, **identity, "streams_spec": self.spec, "segments": self.segments,
-                    "late": self.late, "fold": self.fold, "kept": self.kept, "kinds": self.kinds, "extra": identity_extra or {}}
         (tmp / "manifest.json").write_text(_dumps(manifest))
         hashes["manifest.json"] = _sha_file(tmp / "manifest.json")
         (tmp / "GENERATION.json").write_text(_dumps({**identity, "files": hashes}))
-        for p in ("manifest.json", "GENERATION.json"):
-            with open(tmp / p, "rb+") as f:
-                os.fsync(f.fileno())
+        _fsync_file(tmp / "manifest.json")
+        _fsync_file(tmp / "GENERATION.json")
         _fsync_dir(tmp)
         step("generation")
-        os.replace(tmp, final)
+        _replace(tmp, final)
         _fsync_dir(self.gens_dir)
         step("renamed")
         cur = {"generation": gname, "sha256": _sha_file(final / "GENERATION.json")}
         ctmp = self.root / "CURRENT.tmp"
         ctmp.write_text(_dumps(cur))
-        with open(ctmp, "rb+") as f:
-            os.fsync(f.fileno())
-        os.replace(ctmp, self.root / "CURRENT")
+        _fsync_file(ctmp)
+        _replace(ctmp, self.root / "CURRENT")
         _fsync_dir(self.root)
         step("current")
         self.number = number
         self.parent = [self.branch, number]
+        manifest["generation"] = gname
         self.manifest = manifest
         return gname
 
     # ---- reading and checking (G4)
-    def _complete(self):
+    def _generations(self, strict=False):
+        """Complete generations, with their verified manifests. strict: any unreadable or unverifiable generation
+        folder is an error (clean-up's rule, finding 1); otherwise such folders are skipped."""
         out = []
         for d in sorted(self.gens_dir.iterdir()):
-            if d.name.startswith(".tmp-") or not (d / "GENERATION.json").is_file():
+            if d.name.startswith(".tmp-"):
                 continue
             try:
                 g = json.loads((d / "GENERATION.json").read_text())
-            except ValueError:
+                if _sha_file(d / "manifest.json") != g["files"]["manifest.json"]:
+                    raise ValueError("manifest does not match GENERATION.json")
+                m = json.loads((d / "manifest.json").read_text())
+                for k in ("history", "branch", "number", "parent"):
+                    if m.get(k) != g.get(k):
+                        raise ValueError(f"manifest and GENERATION.json disagree on {k}")
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                if strict:
+                    raise StoreError(f"generation {d.name} cannot be read and verified ({e}); clean-up refused")
                 continue
-            out.append({**g, "name": d.name})
+            out.append({**g, "name": d.name, "manifest": m})
         return out
 
     def restore(self, generation=None):
         """The manifest of CURRENT (or `generation`), after checking that the generation's parts agree, every byte
-        of every named file, and the event frames against the index. Raises StoreError naming what failed."""
+        of every named file, the event frames against the index, and every gap. Raises StoreError naming what
+        failed."""
         if generation is None:
             cur = self.root / "CURRENT"
             if not cur.is_file():
@@ -442,6 +520,8 @@ class Store:
         if want is not None and _sha_file(gfile) != want:
             raise StoreError(f"{gfile} does not match CURRENT")
         g = json.loads(gfile.read_text())
+        if "manifest.json" not in g.get("files", {}):
+            raise StoreError(f"{gfile} does not bind manifest.json")
         for fname, h in g["files"].items():
             p = d / fname
             if not p.is_file() or _sha_file(p) != h:
@@ -452,11 +532,42 @@ class Store:
                 raise StoreError(f"manifest of {generation} names {k} {m.get(k)!r}, GENERATION.json {g.get(k)!r}")
         if m.get("format") != FORMAT:
             raise StoreError(f"manifest of {generation} has format {m.get('format')}, this code reads {FORMAT}")
-        self._check(m)
+        self._check_structure(m)
+        self._check_files(m)
         m["generation"] = generation
         return m
 
-    def _check(self, m):
+    @staticmethod
+    def _check_structure(m):
+        """Rules on the manifest alone: gaps, kept and late entries, fold offsets (finding 2)."""
+        for stream, spec in m["streams_spec"].items():
+            segs = m["segments"].get(stream, [])
+            total = sum(s["rows"] for s in segs)
+            fold = m.get("fold", {}).get(stream)
+            if fold is not None and not 0 <= fold <= total:
+                raise StoreError(f"{stream}: fold offset {fold} outside its {total} rows")
+            if spec["kind"] != "events":
+                continue
+            files = {s["file"] for s in segs}
+            kept = m.get("kept", {}).get(stream, [])
+            if len(set(kept)) != len(kept):
+                raise StoreError(f"{stream}: the kept list repeats a number")
+            late = m.get("late", {}).get(stream, [])
+            nums = [n for n, _, _ in late]
+            if len(set(nums)) != len(nums):
+                raise StoreError(f"{stream}: an event is sealed late twice")
+            for n, f, o in late:
+                if f not in files:
+                    raise StoreError(f"{stream}: late event {n} names {f}, which is not one of its segments")
+                if n in kept:
+                    raise StoreError(f"{stream}: event {n} is both sealed late and kept")
+                if not 0 <= n < total:
+                    raise StoreError(f"{stream}: late event {n} is beyond the index")
+            for n in kept:
+                if not 0 <= n < total:
+                    raise StoreError(f"{stream}: kept event {n} is beyond the index")
+
+    def _check_files(self, m):
         for stream, segs in m["segments"].items():
             spec = m["streams_spec"][stream]
             sdir = self.streams_dir / stream
@@ -465,7 +576,8 @@ class Store:
                 for seg in segs:
                     p = sdir / seg["file"]
                     self._bytes(p, seg)
-                    head = p.open("rb").read(HEADER)
+                    with open(p, "rb") as fh:
+                        head = fh.read(HEADER)
                     if not head.startswith(MAGIC):
                         raise StoreError(f"{p}: not a segment")
                     h = json.loads(head[len(MAGIC):].decode())
@@ -474,9 +586,6 @@ class Store:
                         raise StoreError(f"{p}: header or size disagrees with the manifest")
             else:
                 self._check_events(m, stream, sdir, segs)
-            fold = m.get("fold", {}).get(stream)
-            if fold is not None and not 0 <= fold <= sum(s["rows"] for s in segs):
-                raise StoreError(f"{stream}: fold offset {fold} outside its rows")
 
     @staticmethod
     def _bytes(p, seg):
@@ -488,80 +597,103 @@ class Store:
             raise StoreError(f"{p} does not match its hash")
 
     def _check_events(self, m, stream, sdir, segs):
-        nk = len(m["kinds"])
+        """Each event segment read once: its hash, and every line's frame against the index, in one pass (finding
+        7). Every gap must resolve to exactly one kept or late entry of a kept kind (finding 2)."""
+        keep = set(m["streams_spec"][stream].get("keep", ()))
+        kinds = m["kinds"]
         kept = set(m.get("kept", {}).get(stream, []))
-        late = {}
-        for n, f, o in m["late"].get(stream, []):
-            if n in late:
-                raise StoreError(f"{stream}: event {n} sealed late twice")
-            late[n] = (f, o)
-        allcodes = []
-        expect = 0
-        for seg in segs:                                   # bytes and index shape first
+        late = {n: (f, o) for n, f, o in m.get("late", {}).get(stream, [])}
+        late_by_file = {}
+        for n, (f, o) in late.items():
+            late_by_file.setdefault(f, {})[o] = n
+        maps, expect = [], 0
+        for seg in segs:
             p = sdir / seg["file"]
-            self._bytes(p, seg)
             for key in ("index", "kinds_file"):
                 self._bytes(sdir / seg[key]["file"], seg[key])
-            offs = np.fromfile(sdir / seg["index"]["file"], dtype="<i8")
-            codes = np.fromfile(sdir / seg["kinds_file"]["file"], dtype="<u2")
+            offs = np.memmap(sdir / seg["index"]["file"], dtype="<i8", mode="r") if seg["rows"] else \
+                np.zeros(0, "<i8")
+            codes = np.memmap(sdir / seg["kinds_file"]["file"], dtype="<u2", mode="r") if seg["rows"] else \
+                np.zeros(0, "<u2")
             if seg["first"] != expect or len(offs) != seg["rows"] or len(codes) != seg["rows"]:
                 raise StoreError(f"{p}: index does not cover events {expect}.. in order ({seg['rows']} rows)")
-            if len(codes) and int(codes.max()) >= nk:
+            if len(codes) and int(codes.max()) >= len(kinds):
                 raise StoreError(f"{p}: kind code beyond the kind table")
-            allcodes.append(codes)
+            maps.append((seg, offs, codes))
             expect += seg["rows"]
-        total = expect
-        allcodes = np.concatenate(allcodes) if allcodes else np.zeros(0, "<u2")
-        for n, (f, o) in late.items():
-            if not 0 <= n < total:
-                raise StoreError(f"{stream}: late event {n} beyond the index")
-        for seg in segs:                                   # then every line's frame (G4)
+        starts = [seg["first"] for seg, _, _ in maps]
+
+        def entry(n):
+            if not 0 <= n < expect:
+                raise StoreError(f"{stream}: event {n} is beyond the index")
+            k = int(np.searchsorted(starts, n, side="right") - 1)
+            seg, offs, codes = maps[k]
+            return int(codes[n - seg["first"]]), int(offs[n - seg["first"]])
+
+        for n in sorted(kept | set(late)):                 # every named gap is a gap of a kept kind
+            code, off = entry(n)
+            what = "kept" if n in kept else "late"
+            if off != -1:
+                raise StoreError(f"{stream}: event {n} is listed as {what} but has an ordinary index entry")
+            if kinds[code] not in keep:
+                raise StoreError(f"{stream}: event {n} is listed as {what} but its kind {kinds[code]!r} is not a "
+                                 "kept kind")
+        for seg, offs, codes in maps:
             p = sdir / seg["file"]
-            offs = np.fromfile(sdir / seg["index"]["file"], dtype="<i8")
-            want = {}
-            for i, off in enumerate(offs.tolist()):
-                num = seg["first"] + i
-                if off >= 0:
-                    want[off] = (num, int(allcodes[num]))
-                elif num not in late and num not in kept:
-                    raise StoreError(f"{p}: event {num} is a gap with no late entry and is not kept")
-                elif num in late and num in kept:
-                    raise StoreError(f"{p}: event {num} is both sealed late and kept")
-            for n, (f, o) in late.items():
-                if f == seg["file"]:
-                    if o in want:
-                        raise StoreError(f"{p}: late event {n} overlaps another line")
-                    want[o] = (n, int(allcodes[n]))
+            if not p.is_file():
+                raise StoreError(f"{p} is missing")
+            if p.stat().st_size != seg["bytes"]:
+                raise StoreError(f"{p} has {p.stat().st_size} bytes, the manifest {seg['bytes']}")
+            for i in np.flatnonzero(offs == -1).tolist():   # every gap resolves exactly once
+                n = seg["first"] + i
+                if (n in kept) == (n in late):
+                    raise StoreError(f"{p}: event {n} is a gap that is "
+                                     f"{'both kept and late' if n in kept else 'neither kept nor sealed late'}")
+            lpos = dict(late_by_file.get(seg["file"], {}))
+            want = self._expected(offs, codes, seg["first"])
+            h = hashlib.sha256()
             pos = 0
             with open(p, "rb") as fh:
                 for line in fh:
+                    h.update(line)
                     t1 = line.find(b"\t")
                     t2 = line.find(b"\t", t1 + 1)
                     if t1 < 1 or t2 < 0 or not line.endswith(b"\n"):
                         raise StoreError(f"{p}: malformed line at byte {pos}")
-                    got = (int(line[:t1]), int(line[t1 + 1:t2]))
-                    if want.pop(pos, None) != got:
-                        raise StoreError(f"{p}: the line at byte {pos} (event {got[0]}, kind {got[1]}) is not the "
+                    num, code = int(line[:t1]), int(line[t1 + 1:t2])
+                    if pos in lpos:
+                        n = lpos.pop(pos)
+                        if num != n or code != entry(n)[0]:
+                            raise StoreError(f"{p}: the late line at byte {pos} is not event {n}'s record")
+                    elif next(want, None) != (pos, num, code):
+                        raise StoreError(f"{p}: the line at byte {pos} (event {num}, kind {code}) is not the "
                                          "record its index names")
                     pos += len(line)
-            if want:
-                raise StoreError(f"{p}: {len(want)} index entries name no line")
-        for n in late:
-            if offs_of(n, segs, sdir) != -1:
-                raise StoreError(f"{stream}: late event {n} also has an ordinary index entry")
+            left = sum(1 for _ in want)
+            if left or lpos:
+                raise StoreError(f"{p}: {left + len(lpos)} index or late entries name no line")
+            if h.hexdigest() != seg["sha256"]:
+                raise StoreError(f"{p} does not match its hash")
+
+    @staticmethod
+    def _expected(offs, codes, first, chunk=1 << 16):
+        """(offset, number, kind code) of each indexed line in order, gaps skipped, read in bounded chunks."""
+        for j in range(0, len(offs), chunk):
+            for k, (o, c) in enumerate(zip(offs[j:j + chunk].tolist(), codes[j:j + chunk].tolist())):
+                if o != -1:
+                    yield o, first + j + k, c
 
     # ---- clean-up (G6)
     def cleanup(self):
-        """Remove every segment and temporary generation that no complete generation names. Requires the lock and
-        no open segments (so no save is in progress in this process, and no other process holds the store)."""
-        if not self._locked:
-            raise StoreError("clean-up needs the store's lock")
+        """Remove every segment and temporary generation that no complete generation names. Needs the lock and no
+        open segments, and refuses to remove anything if any generation folder cannot be read and verified
+        (finding 1)."""
+        self._need_lock("clean-up")
         if self._writers:
             raise StoreError("clean-up refused while segments are open")
         keep = set()
-        for g in self._complete():
-            m = json.loads((self.gens_dir / g["name"] / "manifest.json").read_text())
-            for stream, segs in m["segments"].items():
+        for g in self._generations(strict=True):
+            for stream, segs in g["manifest"]["segments"].items():
                 for seg in segs:
                     keep.add((stream, seg["file"]))
                     for key in ("index", "kinds_file"):
@@ -573,24 +705,15 @@ class Store:
                 if (sd.name, p.name) not in keep:
                     p.unlink()
                     removed.append(f"{sd.name}/{p.name}")
+            _fsync_dir(sd)
         for d in self.gens_dir.iterdir():
             if d.name.startswith(".tmp-"):
                 for p in d.iterdir():
                     p.unlink()
                 d.rmdir()
                 removed.append(f"generations/{d.name}")
+        _fsync_dir(self.gens_dir)
         return sorted(removed)
-
-
-class _Crash(Exception):
-    pass
-
-
-def offs_of(num, segs, sdir):
-    for seg in segs:
-        if seg["first"] <= num < seg["first"] + seg["rows"]:
-            return int(np.fromfile(sdir / seg["index"]["file"], dtype="<i8")[num - seg["first"]])
-    return None
 
 
 # ---------------------------------------------------------------- readers
@@ -598,35 +721,34 @@ def offs_of(num, segs, sdir):
 class EventReader:
     """The sealed events of one generation, by number (G3, G8). Reading parses one line; the event is rebuilt with
     keys id, t, kind, then the rest (byte-identical as compact JSON to the event written). A stored JSON holding id or
-    kind is a format error (G4). Gaps (kept events) return None: their dicts live in the checkpoint."""
+    kind is a format error (G4). Kept events return None: their dicts live in the checkpoint. Indexes are mapped, not
+    loaded (finding 7)."""
 
     def __init__(self, store_root, manifest, stream="events"):
         self.sdir = Path(store_root) / "streams" / stream
-        self.kinds = manifest["kinds"]
-        self.segs = manifest["segments"][stream]
-        self.late = {n: (f, o) for n, f, o in manifest["late"].get(stream, [])}
-        self._offs = [np.fromfile(self.sdir / s["index"]["file"], dtype="<i8") for s in self.segs]
-        self._codes = [np.fromfile(self.sdir / s["kinds_file"]["file"], dtype="<u2") for s in self.segs]
+        self.kinds = list(manifest["kinds"])
+        self.segs = copy.deepcopy(manifest["segments"][stream])
+        self.late = {n: (f, o) for n, f, o in manifest.get("late", {}).get(stream, [])}
+        self._offs = [np.memmap(self.sdir / s["index"]["file"], dtype="<i8", mode="r") if s["rows"] else
+                      np.zeros(0, "<i8") for s in self.segs]
+        self._codes = [np.memmap(self.sdir / s["kinds_file"]["file"], dtype="<u2", mode="r") if s["rows"] else
+                       np.zeros(0, "<u2") for s in self.segs]
+        self._starts = [s["first"] for s in self.segs]
         self._fh = {}
         self.n = sum(s["rows"] for s in self.segs)
 
     def __len__(self):
         return self.n
 
-    def _where(self, num):
-        if num in self.late:
-            return self.late[num]
-        for s, offs in zip(self.segs, self._offs):
-            if s["first"] <= num < s["first"] + s["rows"]:
-                o = int(offs[num - s["first"]])
-                return (s["file"], o) if o >= 0 else None
-        raise IndexError(num)
+    def _seg(self, num):
+        if not 0 <= num < self.n:
+            raise IndexError(num)
+        k = int(np.searchsorted(self._starts, num, side="right") - 1)
+        return k, num - self._starts[k]
 
     def kind(self, num):
-        for s, codes in zip(self.segs, self._codes):
-            if s["first"] <= num < s["first"] + s["rows"]:
-                return self.kinds[int(codes[num - s["first"]])]
-        raise IndexError(num)
+        k, j = self._seg(num)
+        return self.kinds[int(self._codes[k][j])]
 
     def _line(self, f, o):
         fh = self._fh.get(f)
@@ -636,18 +758,23 @@ class EventReader:
         return fh.readline()
 
     def get(self, num, frozen=True):
-        w = self._where(num)
-        if w is None:
-            return None
-        line = self._line(*w)
+        if num in self.late:
+            f, o = self.late[num]
+        else:
+            k, j = self._seg(num)
+            o = int(self._offs[k][j])
+            if o < 0:
+                return None
+            f = self.segs[k]["file"]
+        line = self._line(f, o)
         t1 = line.index(b"\t")
         t2 = line.index(b"\t", t1 + 1)
         n, code = int(line[:t1]), int(line[t1 + 1:t2])
         if n != num:
-            raise StoreError(f"{w[0]}: the line for event {num} carries {n}")
+            raise StoreError(f"{f}: the line for event {num} carries {n}")
         body = json.loads(line[t2 + 1:])
         if "id" in body or "kind" in body:
-            raise StoreError(f"{w[0]}: event {num} repeats its id or kind in its JSON")
+            raise StoreError(f"{f}: event {num} repeats its id or kind in its JSON")
         e = {"id": n, "t": body.pop("t"), "kind": self.kinds[code]}
         e.update(body)
         return freeze(e) if frozen else e
@@ -676,24 +803,34 @@ class ArrayReader:
 
     def row(self, i):
         """Row by physical number (G3)."""
+        if not 0 <= i < len(self):
+            raise IndexError(i)
         k = int(np.searchsorted(self.starts, i, side="right") - 1)
         return self.parts[k][i - self.starts[k]]
 
     def rows(self):
         for p in self.parts:
-            yield from (p[j:j + 65536] for j in range(0, len(p), 65536))
+            for j in range(0, len(p), 65536):
+                yield p[j:j + 65536]
 
 
-def content_digest(store_root, manifest, kept=None):
-    """The whole-history digest over logical content in a fixed order (G7): every stream in name order; events in
-    number order as rebuilt (kept events taken from `kept` {stream: {number: event}}), arrays as rows with their dtype
-    and width, and each stream's fold offset. Independent of how the history was segmented or saved."""
+def content_digest(store_root, manifest, kept=None, summaries=None):
+    """The whole-history digest over logical content in a fixed order (G7). Every stream in name order, each framed
+    by its name, kind, record count, fold offset and (for arrays) dtype and width, so bytes cannot move between
+    streams unseen (finding 3). Events in number order as rebuilt (kept events taken from `kept`
+    {stream: {number: event}}), each length-prefixed; arrays as their rows. `summaries` (for example the polity log's
+    fold summaries) are hashed as canonical JSON. Independent of how the history was segmented or saved."""
     h = hashlib.sha256()
     kept = kept or {}
     for stream in sorted(manifest["streams_spec"]):
         spec = manifest["streams_spec"][stream]
-        h.update(_dumps({"stream": stream, "kind": spec["kind"], "fold": manifest.get("fold", {}).get(stream, 0)})
-                 .encode())
+        n = sum(s["rows"] for s in manifest["segments"][stream])
+        frame = {"stream": stream, "kind": spec["kind"], "records": n,
+                 "fold": manifest.get("fold", {}).get(stream, 0)}
+        if spec["kind"] == "array":
+            frame.update(dtype=np.dtype(spec["dtype"]).str, width=spec["width"])
+        fb = _dumps(frame).encode()
+        h.update(len(fb).to_bytes(8, "little") + fb)
         if spec["kind"] == "events":
             r = EventReader(store_root, manifest, stream)
             mine = kept.get(stream, {})
@@ -703,12 +840,13 @@ def content_digest(store_root, manifest, kept=None):
                     e = mine.get(num)
                     if e is None:
                         raise StoreError(f"{stream}: event {num} is kept but was not supplied")
-                h.update(_dumps(e).encode())
-                h.update(b"\n")
+                b = _dumps(e).encode()
+                h.update(len(b).to_bytes(8, "little") + b)
             r.close()
         else:
             r = ArrayReader(store_root, manifest, stream)
-            h.update(_dumps({"dtype": r.dtype.str, "width": r.width}).encode())
             for chunk in r.rows():
                 h.update(np.ascontiguousarray(chunk).tobytes())
+    sb = _dumps(summaries).encode()
+    h.update(len(sb).to_bytes(8, "little") + sb)
     return h.hexdigest()

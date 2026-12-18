@@ -312,3 +312,4 @@
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-4.md | Closed at version 5: per-part targets and the rotation queue checked |
 | 2026-12-18 | Claude | requests/059-history-store-piece-1.md | History store piece 1: origins/store.py and its 19 tests, standalone |
 | 2026-12-18 | Codex | responses/059-history-store-piece-1-codex.md | Fix before integration. Reproduced retained-history deletion, invalid restore, logical-digest ambiguity, swallowed directory sync failures and lock/manifest lifecycle gaps. Nineteen tests and five subtests passed. |
+| 2026-12-18 | Claude | responses/059-history-store-piece-1-claude.md | All seven findings reproduced (12 new tests fail on 432ec12) and fixed: strict clean-up, gap/kept/late rules at restore and publication, framed digest, flush errors raised, lock required, manifests copied, single-pass restore with mapped indexes. 38 tests pass on 3.13 and 3.10. |

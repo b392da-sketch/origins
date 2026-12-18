@@ -1,7 +1,9 @@
 """The history store, build piece 1 (origins/store.py; docs/HISTORY_STORE_CONTRACT.md, version 4)."""
+import errno
 import json
 import os
 import unittest
+from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,7 +11,7 @@ import numpy as np
 
 from origins import store as S
 
-SPEC = {"events": {"kind": "events"}, "dz": {"kind": "array", "dtype": "<f4", "width": 3}}
+SPEC = {"events": {"kind": "events", "keep": ["outbreak"]}, "dz": {"kind": "array", "dtype": "<f4", "width": 3}}
 
 
 def ev(i, kind="flood", t=None, **data):
@@ -382,6 +384,262 @@ class Fold(Base):
         r = S.ArrayReader(self.root, s.manifest, "dz")
         self.assertEqual((r.fold, len(r)), (3, 5))                            # physical rows kept (G3)
         s.close()
+
+
+class Review059(Base):
+    """Codex review 059 of build piece 1: each finding reproduced first, then fixed."""
+
+    def two_lines(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        for i in range(3):
+            w.append(i, ev(i))
+        a = s.publish(archive(self.scratch, text="A"))
+        s.close()
+        s = S.Store.open(self.root, generation=a, branch="b1")
+        w = s.writer("events")
+        for i in range(3, 5):
+            w.append(i, ev(i, kind="raid"))
+        s.publish(archive(self.scratch, text="B"))
+        return s, a
+
+    def snapshot(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*")
+                if p.is_file() and p.name != "LOCK"}
+
+    # finding 1
+    def test_cleanup_refuses_when_a_generation_cannot_be_verified(self):
+        for how in ("unreadable", "manifest changed"):
+            with self.subTest(how=how):
+                s, a = self.two_lines()
+                gd = self.root / "generations" / a
+                if how == "unreadable":
+                    (gd / "GENERATION.json").write_text("{not json")
+                else:
+                    (gd / "manifest.json").write_text((gd / "manifest.json").read_text() + " ")
+                before = self.snapshot()
+                with self.assertRaises(S.StoreError):
+                    s.cleanup()
+                self.assertEqual(self.snapshot(), before)                      # nothing of either line removed
+                s.close()
+                self.t.cleanup()
+                self.t = TemporaryDirectory()
+                self.root, self.scratch = Path(self.t.name) / "store", Path(self.t.name)
+
+    # finding 2
+    def tamper(self, change):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.append(0, ev(0))
+        w.hole(1, "outbreak")
+        w.append(2, ev(2))
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch))
+        w = s.writer("events")
+        w.append(3, ev(3))
+        w.append_late(1, ev(1, "outbreak", ended=5))
+        s.set_kept("events", [])
+        g = s.publish(archive(self.scratch, text="2"))
+        s.close()
+        gd = self.root / "generations" / g
+        m = json.loads((gd / "manifest.json").read_text())
+        change(m)
+        Tampering.rehash(self, gd, m)
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)
+        self.assertFalse((self.root / "LOCK").exists())
+
+    def test_late_entry_names_an_unlisted_segment(self):
+        def f(m):
+            m["late"]["events"][0][1] = "b0-000000.seg"                         # older segment of this stream...
+            m["segments"]["events"] = m["segments"]["events"][1:]              # ...that is no longer listed
+        self.tamper(f)
+
+    def test_late_entry_pointing_at_another_file(self):
+        def f(m):
+            m["late"]["events"][0][1] = "nothing.seg"
+        self.tamper(f)
+
+    def test_kept_and_late_both(self):
+        self.tamper(lambda m: m["kept"].__setitem__("events", [1]))
+
+    def test_kept_twice(self):
+        def f(m):
+            m["late"]["events"] = []
+            m["kept"]["events"] = [1, 1]
+        self.tamper(f)
+
+    def test_kept_without_a_gap(self):
+        self.tamper(lambda m: m["kept"].__setitem__("events", [0]))
+
+    def test_gap_left_unresolved(self):
+        self.tamper(lambda m: m["late"].__setitem__("events", []))
+
+    def test_kept_kind_must_be_a_kept_kind(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        with self.assertRaises(S.StoreError):
+            w.hole(0, "flood")
+        with self.assertRaises(S.StoreError):
+            w.append_late(0, ev(0))
+        s.abandon()
+        s.close()
+
+    def test_publish_refuses_a_kept_number_without_a_gap(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.set_kept("events", [5])
+        with self.assertRaises(S.StoreError):
+            s.publish(archive(self.scratch))
+        with self.assertRaises(S.StoreError):
+            s.set_kept("events", [0, 0])
+        s.close()
+
+    # finding 3
+    def arrays(self, split):
+        spec = {"a": {"kind": "array", "dtype": "<f4", "width": 2}, "b": {"kind": "array", "dtype": "<f4", "width": 2}}
+        s = S.Store.create(self.root, spec)
+        rows = np.arange(8, dtype="<f4").reshape(4, 2)
+        s.writer("a").append(rows[:split])
+        s.writer("b").append(rows[split:])
+        s.publish(archive(self.scratch))
+        d = S.content_digest(self.root, s.manifest)
+        s.close()
+        self.t.cleanup()
+        self.t = TemporaryDirectory()
+        self.root, self.scratch = Path(self.t.name) / "store", Path(self.t.name)
+        return d
+
+    def test_digest_frames_streams(self):
+        self.assertNotEqual(self.arrays(1), self.arrays(3))                   # rows moved between streams
+
+    def test_digest_codex_construction(self):
+        """Codex's case: stream B's header bytes stored in A (B empty) against the same bytes stored in B (A empty)."""
+        spec = {"a": {"kind": "array", "dtype": "|u1", "width": 1}, "b": {"kind": "array", "dtype": "|u1", "width": 1}}
+        old_header = (S._dumps({"stream": "b", "kind": "array", "fold": 0}) +
+                      S._dumps({"dtype": "|u1", "width": 1})).encode()
+        payload = np.frombuffer(old_header, dtype="|u1").reshape(-1, 1)
+        digests = []
+        for into in ("a", "b"):
+            s = S.Store.create(self.root, spec)
+            s.writer(into).append(payload)
+            s.publish(archive(self.scratch))
+            digests.append(S.content_digest(self.root, s.manifest))
+            s.close()
+            self.t.cleanup()
+            self.t = TemporaryDirectory()
+            self.root, self.scratch = Path(self.t.name) / "store", Path(self.t.name)
+        self.assertNotEqual(*digests)
+
+    def test_digest_same_for_nonempty_arrays_across_schedules(self):
+        def run(saves):
+            s = S.Store.create(self.root, SPEC)
+            rows = np.arange(30, dtype="<f4").reshape(10, 3)
+            last = 0
+            for k, upto in enumerate(saves):
+                w = s.writer("events")
+                for i in range(last, upto):
+                    w.append(i, ev(i))
+                s.writer("dz").append(rows[last:upto])
+                last = upto
+                s.publish(archive(self.scratch, text=str(k)))
+            d = S.content_digest(self.root, s.manifest)
+            s.close()
+            self.t.cleanup()
+            self.t = TemporaryDirectory()
+            self.root, self.scratch = Path(self.t.name) / "store", Path(self.t.name)
+            return d
+        self.assertEqual(run((10,)), run((3, 4, 10)))
+
+    def test_digest_kept_and_late_same_content(self):
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.append(0, ev(0))
+        w.hole(1, "outbreak")
+        s.set_kept("events", [1])
+        s.publish(archive(self.scratch))
+        final = ev(1, "outbreak", ended=4)
+        d_kept = S.content_digest(self.root, s.manifest, {"events": {1: final}})
+        s.writer("events").append_late(1, final)
+        s.set_kept("events", [])
+        s.publish(archive(self.scratch, text="2"))
+        self.assertEqual(S.content_digest(self.root, s.manifest), d_kept)
+        s.close()
+
+    def test_digest_includes_fold(self):
+        s = self.history(2, saves=(2,), rows=4)
+        d0 = S.content_digest(self.root, s.manifest)
+        s.set_fold("dz", 2)
+        s.publish(archive(self.scratch, text="f"))
+        self.assertNotEqual(S.content_digest(self.root, s.manifest), d0)
+        self.assertNotEqual(S.content_digest(self.root, s.manifest, summaries={"x": 1}),
+                            S.content_digest(self.root, s.manifest))
+        s.close()
+
+    # finding 4
+    def test_directory_flush_failure_is_an_error(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        real = os.fsync
+        calls = {"n": 0}
+
+        def failing(fd):
+            if os.path.isdir(os.readlink(f"/proc/self/fd/{fd}")):
+                calls["n"] += 1
+                raise OSError(errno.EIO, "injected")
+            return real(fd)
+        with mock.patch.object(S.os, "fsync", failing):
+            with self.assertRaises(OSError):
+                s.publish(archive(self.scratch))
+        self.assertGreater(calls["n"], 0)
+        self.assertFalse((self.root / "CURRENT").exists())                     # nothing reported as published
+        s.close()
+        with mock.patch.object(S.os, "fsync", failing):
+            with self.assertRaises(OSError):
+                S.Store.create(self.scratch / "other", SPEC)
+
+    # finding 5
+    def test_writes_need_the_lock(self):
+        s = self.history(2, saves=(2,))
+        s.close()
+        for act in (lambda: s.writer("events"), lambda: s.publish(archive(self.scratch)),
+                    lambda: s.set_kept("events", []), lambda: s.set_fold("dz", 0), s.cleanup):
+            with self.assertRaises(S.StoreError):
+                act()
+
+    def test_rejected_branch_open_releases_the_lock(self):
+        s = self.history(2, saves=(1, 2))
+        s.close()
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root, branch="b0")                               # exists
+        self.assertFalse((self.root / "LOCK").exists())
+        S.Store.open(self.root).close()
+
+    # finding 6
+    def test_publish_leaves_the_previous_manifest_unchanged(self):
+        s = S.Store.create(self.root, SPEC)
+        s.writer("events").append(0, ev(0))
+        s.publish(archive(self.scratch))
+        prev = s.manifest
+        frozen = json.dumps(prev, sort_keys=True)
+        w = s.writer("events")
+        w.append(1, ev(1))
+        s.publish(archive(self.scratch, text="2"))
+        self.assertEqual(json.dumps(prev, sort_keys=True), frozen)
+        s.close()
+
+    # answers: GENERATION.json must bind the manifest
+    def test_generation_must_bind_the_manifest(self):
+        s = self.history(2, saves=(2,))
+        g = s.manifest["generation"]
+        s.close()
+        gd = self.root / "generations" / g
+        gen = json.loads((gd / "GENERATION.json").read_text())
+        del gen["files"]["manifest.json"]
+        (gd / "GENERATION.json").write_text(S._dumps(gen))
+        (self.root / "CURRENT").write_text(S._dumps({"generation": g, "sha256": S._sha_file(gd / "GENERATION.json")}))
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)
 
 
 if __name__ == "__main__":
