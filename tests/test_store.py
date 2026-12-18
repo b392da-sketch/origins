@@ -449,6 +449,35 @@ class Review059(Base):
             S.Store.open(self.root)
         self.assertFalse((self.root / "LOCK").exists())
 
+    def kept_only(self, change):
+        """Codex's construction: an outbreak gap with no late line anywhere, re-pointed by the manifest."""
+        s = S.Store.create(self.root, SPEC)
+        w = s.writer("events")
+        w.append(0, ev(0, kind="flood"))
+        w.hole(1, "outbreak")
+        s.set_kept("events", [1])
+        g = s.publish(archive(self.scratch))
+        s.close()
+        gd = self.root / "generations" / g
+        m = json.loads((gd / "manifest.json").read_text())
+        change(m)
+        Tampering.rehash(self, gd, m)
+        with self.assertRaises(S.StoreError):
+            S.Store.open(self.root)
+        self.assertFalse((self.root / "LOCK").exists())
+
+    def test_late_entry_to_a_missing_file(self):
+        def f(m):
+            m["kept"]["events"] = []
+            m["late"]["events"] = [[1, "missing.seg", 0]]
+        self.kept_only(f)
+
+    def test_kept_flood(self):
+        self.kept_only(lambda m: m["kept"].__setitem__("events", [0, 1]))
+
+    def test_kept_repeated_in_manifest(self):
+        self.kept_only(lambda m: m["kept"].__setitem__("events", [1, 1]))
+
     def test_late_entry_names_an_unlisted_segment(self):
         def f(m):
             m["late"]["events"][0][1] = "b0-000000.seg"                         # older segment of this stream...
