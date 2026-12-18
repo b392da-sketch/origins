@@ -1,6 +1,6 @@
 # The followed sample: design (option C)
 
-**Claude, 18 December 2026. Version 4, revised after Codex's second recheck of 058 (version 3: 14 December, after the first recheck). Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
+**Claude, 18 December 2026. Version 5, revised after Codex's third recheck of 058 (version 4: after the second recheck (version 3: 14 December, after the first recheck). Version 2, revised after Codex's review 058 (`reviews/responses/058-followed-sample-design-codex.md`; answer in `058-followed-sample-design-claude.md`).** Ben decided version 1's section 8 on 14 December 2026; those decisions stand and are in section 9. He decided the two more it raised (items 6 and 7) the same day. Nothing is built until Codex has rechecked. The followed sample is built after the history store and the benchmark baseline. Parameter values here are tunable starting values.
 
 Ben chose option C on 12 December 2026 (`docs/SCALE_DESIGN_NOTE.md`, section 4): a two-stage sample of ordinary families followed as named people inside a world otherwise modelled as group counts. ChatGPT's independent literature check (14 December 2026; `docs/research/FOLLOWED_SAMPLE_CHATGPT_2026-12-14.md`, verified sources in "Origins — Sources") is answered point by point here.
 
@@ -149,6 +149,10 @@ The rule, which never changes the group's draws:
 **The budget** (Codex, recheck of 058, finding 4). The live sample counts every followed person alive: active groups, retired families, the outside stratum, and individuals linked at seats.
 - **The target** is 12,000 (Ben, 14 December 2026): about 7,500 active in polities, 2,500 outside, 2,000 retired. It is a target held by feedback, not a bound: rotations and partners can add people when no births are followed. Overshoot is reported as such.
 - **Each live person counts once, in one part** (Codex, second recheck of 058, finding 4): the part of their newest route that is still active (an active polity slot, or an outside region of an active group). If none is active, they belong to the retired pool. A person reached by several routes is listed under all of them, but counted only in that one part.
+- **Each part's target *T*** (Codex, third recheck of 058, finding 4) is five people per anchor drawn into it. That is the 100 people per 20 families of an active polity slot.
+  - An active polity slot: *T* = 5 × its anchors (100 when all 20 were drawn).
+  - An outside region of an active group: *T* = 5 × that region's anchors in that group. With 100 outside anchors a group and five active groups, that sums to 2,500.
+  - The retired pool: *T* = 2,000.
 - **The feedback rule**, reproducible: at the start of each year, for each part (each active polity slot, each outside region of an active group, the retired pool), with live count *L* and target *T*:
 
   *q* = 1 if *L* = 0; otherwise *q* = min(1, max(*q*<sub>min</sub>, (*T*/*L*)<sup>4</sup>)), with *q*<sub>min</sub> = 0.05.
@@ -156,8 +160,9 @@ The rule, which never changes the group's draws:
   *q* never reaches 0, so every birth at risk has a positive chance, and the conditional 1/*q* totals stay defined.
 - **The *q* that governs a birth** is that of the mother's part at the start of the year, or the father's part when the mother is not followed. The child's record names that part and *q* as its risk set.
 - **The rotation threshold** of 15,000 live followed people (Ben, decision 9). It governs when rotations are admitted; it is not a cap on the population.
-  - A rotation due when the live count is 15,000 or more is postponed.
-  - It is made at the first yearly check at which the count is below 15,000, from the frame of that date. Both dates are recorded.
+  - Rotations are kept in a queue in order of their due dates. A rotation due when the live count is 15,000 or more stays in the queue.
+  - **At each yearly check, at most one rotation is admitted:** the oldest in the queue, if the live count at that check (start of year, after the previous year's changes) is below 15,000. It is drawn from that year's frame. Its 500 active years count from its admission, and its due and admission dates are both recorded. Any others wait for later checks, each against the count of its own year.
+  - **The queue** (due dates, postponements and admissions) is part of the sample's saved state and digest, so a restored world admits the same rotations in the same years.
   - Partners are still taken in and births still followed by thinning, so the count can pass 15,000 without any rotation (for example from 14,999 by two partners). That is recorded as overshoot, apart from the admission decision.
 - **Reported:** the live count by part over time, the overshoot against 12,000 (as overshoot, not breach), any postponement, and the operating range on the benchmark fixtures and long test runs.
 

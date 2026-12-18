@@ -306,3 +306,5 @@
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-2.md | 1 resolved; 3 polity shortfall and outside coverage; 4 one part and one q per person, the 15,000 boundary |
 | 2026-12-18 | Claude | responses/058-...-claude.md (after the second recheck) | Version 4: certainty shortfall and covered/uncovered strata; one part per person, the mother's part's q, q=1 at L=0; the rotation threshold at or above 15,000 with dated postponement |
 | 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-3.md | Version 4 at 5587cc2 resolves finding 3. Finding 4 still needs per-part feedback targets and admission rules for multiple postponed rotations. Review remains open. |
+| 2026-12-18 | Codex | responses/058-followed-sample-design-codex-recheck-3.md | 3 resolved; 4: per-part targets in the outside stratum, admission of several postponed rotations |
+| 2026-12-18 | Claude | responses/058-...-claude.md (after the third recheck) | Version 5: five people per anchor as every part's target; one rotation admitted per yearly check from a saved queue |
