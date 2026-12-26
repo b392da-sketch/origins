@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .state import READABLE_SCHEMAS, SCHEMA, VERSION, Band, Bands, EventStore, People, World, new_accumulators
+from .state import READABLE_SCHEMAS, SCHEMA, VERSION, Band, Bands, EventStore, People, World, new_accumulators, open_outbreaks
 from .sim import conflict, farming, language, polity, surplus
 from .sim.groups import Groups
 from .worldgen import generate
@@ -429,7 +429,7 @@ def to_file(w: World, f, fast: bool = False) -> None:
             out.write(b"}")
         _trace_meta(parts)
         # events are written one per line, streamed, so a history of millions of events never becomes one huge string
-        for name, rows in (("events.jsonl", w.events),
+        for name, rows in (("events.jsonl", w.events.plain() if hasattr(w.events, "plain") else w.events),
                            ("custom_log.jsonl", ([int(k), v] for k, v in w.custom_log.items()))):
             with z.open(name, "w", force_zip64=True) as out:
                 chunk = []
@@ -471,7 +471,8 @@ def from_file(src, planet=None) -> World:
             _trace("load: arrays opened")
             if "events.jsonl" in z.namelist():
                 with z.open("events.jsonl") as f:
-                    meta["events"] = EventStore(json.loads(line) for line in io.TextIOWrapper(f, encoding="utf-8") if line.strip())
+                    meta["events"] = EventStore((json.loads(line) for line in io.TextIOWrapper(f, encoding="utf-8")
+                                                 if line.strip()), open_outbreaks(meta.get("hazards", ())))
             if "custom_log.jsonl" in z.namelist():
                 with z.open("custom_log.jsonl") as f:
                     meta["_custom_log"] = {int(r[0]): r[1] for r in (json.loads(line) for line in io.TextIOWrapper(f, encoding="utf-8") if line.strip())}
@@ -532,7 +533,8 @@ def from_file(src, planet=None) -> World:
                 acc[k] = list(v)
         w.accum = acc
         w.season_stats = meta["season_stats"]
-        w.events = meta["events"] if isinstance(meta["events"], EventStore) else EventStore(meta["events"])
+        w.events = meta["events"] if isinstance(meta["events"], EventStore) \
+            else EventStore(meta["events"], open_outbreaks(meta.get("hazards", ())))
         w.bands = Bands()
         for d in meta["bands"]:
             d["trail"] = [tuple(x) for x in d["trail"]]

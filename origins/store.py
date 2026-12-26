@@ -40,11 +40,12 @@ import re
 import socket
 import threading
 import time
-import types
 import weakref
 from pathlib import Path
 
 import numpy as np
+
+from .frozen import freeze
 
 FORMAT = 1
 MAGIC = b"ORIGSEG1"
@@ -167,15 +168,6 @@ def _sha_file(p):
         for b in iter(lambda: f.read(1 << 22), b""):
             h.update(b)
     return h.hexdigest()
-
-
-def freeze(x):
-    """A read-only view of a sealed event: dicts become mapping proxies, lists tuples, all the way down (G2)."""
-    if isinstance(x, dict):
-        return types.MappingProxyType({k: freeze(v) for k, v in x.items()})
-    if isinstance(x, list):
-        return tuple(freeze(v) for v in x)
-    return x
 
 
 # ---------------------------------------------------------------- segment writers

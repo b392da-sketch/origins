@@ -221,6 +221,7 @@ class Harness(unittest.TestCase):
 
     def test_history_hash_sees_old_events(self):
         from origins import persist
+        from origins.frozen import thaw
         from tests.test_m0 import world
         w = world(years=15)
         self.assertGreater(len(w.events), 2)
@@ -228,7 +229,9 @@ class Harness(unittest.TestCase):
         d0 = persist.digest(w)
         e = w.events[0]
         self.assertLess(e["t"], w.t - 10 * 4)                                 # older than the digest's window
-        e.setdefault("data", {})["note"] = "edited"                           # an old event, outside the recent window
+        e = thaw(e)                                                           # (sealed: replaced behind the store's back)
+        e["data"]["note"] = "edited"                                          # an old event, outside the recent window
+        w.events._hot[0] = e
         self.assertEqual(persist.digest(w), d0)                               # the digest does not see it
         self.assertNotEqual(T.history_hashes(w)["history_sha256"], before["history_sha256"])
         w2 = copy.deepcopy(w)

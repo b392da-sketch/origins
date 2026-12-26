@@ -15,6 +15,8 @@ import numpy as np
 
 from . import names as N
 from . import params as P
+from . import frozen
+from .frozen import SealedError, freeze
 from .worldgen import Planet, generate
 
 SCHEMA = 7                       # 4: per-band rows only for bands holding one, and the compact log (22 Nov 2026);
@@ -293,73 +295,124 @@ def log_row(w, name: str, row: list, cap: int) -> None:
 
 
 class EventStore:
-    """The event record: a list of event dicts whose old events live on disk.
+    """The event record: a list of event dicts whose old events live on disk (docs/HISTORY_STORE_CONTRACT.md, G2).
 
-    The newest events stay as ordinary dicts, because systems still update them in the step that made them.
-    Older events are written as JSON lines to a temporary file and read back when asked for; memory holds only
-    each one's position (8 bytes). Outbreak events stay as dicts for good, because an outbreak updates its event
-    for as long as it spreads. Reading a stored event gives a fresh dict: changing it changes nothing in the record.
-    (11 November 2026: compact bytes in memory; 12 November: on disk, as agreed for M4.)
+    An event can change only in the step that made it. `seal`, called at the end of every engine step (and nowhere
+    inside one), makes the step's events read-only: whoever reads a sealed event gets a view whose every write raises
+    `frozen.SealedError`. The exception is an outbreak that is still spreading (one the world's active hazards name): it
+    stays an ordinary dict until it ends, and is sealed, with its final contents, at the end of that step.
+
+    The newest sealed events stay in memory; older ones are written as JSON lines to a temporary file, also only by
+    `seal`, and read back when asked for. Until 26 December 2026 `append` moved events to the file by count, in the
+    middle of a step, and an update to an event it had just moved was silently lost.
     """
-    HOT = 20_000          # newest events kept as dicts
-    BATCH = 50_000        # move to disk when this many are hot
-    KEEP = ("outbreak",)
+    HOT = 20_000          # newest events kept in memory
+    BATCH = 50_000        # move to disk, at a seal, when more than this many are in memory
 
-    def __init__(self, events=()):
+    def __init__(self, events=(), open_ids=()):
+        """`events`: a saved record, all of it sealed but for `open_ids`, the outbreaks still spreading."""
         import array
         self._offs = array.array("q")    # file position of each cold event, or -1 for one kept as a dict
         self._kind = array.array("H")    # each cold event's kind, as a number (names in _names): the gates find
         self._names: list = []           # events of a kind without reading every event (4 December 2026)
         self._code: dict = {}
-        self._keep: dict = {}            # index -> dict, for kinds in KEEP
+        self._keep: dict = {}            # number -> dict, for cold events that are still open
+        self._open: set = set()          # numbers of the events before the last seal that may still change
         self._file = None
         self._end = 0
-        self._hot: list = []
+        self._hot: list = []             # the newest events: sealed ones (or open outbreaks), then this step's
+        self._sealed = 0                 # how many events, from the start, the last seal covered
+        open_ids = {int(i) for i in open_ids}
         for e in events:
-            self.append(e)
+            self._hot.append(e)
+            if len(self._hot) > self.BATCH:
+                self.seal(open_ids, partial=True)
+        if self._hot:
+            self.seal(open_ids)
 
     def __len__(self):
         return len(self._offs) + len(self._hot)
 
-    def _freeze(self, n):
+    # ------------------------------------------------------------- writing
+    def append(self, e: dict):
+        self._hot.append(e)
+
+    def pop(self):
+        """Take back the newest event, which must be of this step (a raid with no one killed leaves none)."""
+        if len(self) <= self._sealed:
+            raise SealedError("the newest event is sealed and cannot be taken back")
+        return self._hot.pop()
+
+    def seal(self, open_ids=(), partial=False):
+        """End of a step: everything recorded so far becomes read-only, but for the events numbered in `open_ids`.
+        (`partial`: more of a saved record is still being read, so open events may be yet to come.)"""
+        open_ids = {int(i) for i in open_ids}
+        n = len(self)
+        bad = [i for i in open_ids if not (0 <= i < n or partial)
+               or (0 <= i < self._sealed and i not in self._open)]
+        if bad:
+            raise SealedError(f"events {sorted(bad)[:5]} cannot be open: they are sealed or do not exist")
+        for i in sorted(self._open - open_ids):              # outbreaks that ended: their final contents
+            j = i - len(self._offs)
+            if j >= 0:
+                self._hot[j] = freeze(self._hot[j])
+            else:
+                e = self._keep[i]
+                self._offs[i] = self._write([e])[0]
+                del self._keep[i]
+            self._open.discard(i)
+        self._open |= {i for i in open_ids if self._sealed <= i < n}
+        move = len(self._hot) - self.HOT if len(self._hot) > self.BATCH else 0
+        nc = len(self._offs)
+        for j in range(max(self._sealed - nc, move), len(self._hot)):    # (those moving out need no view in memory)
+            if nc + j not in self._open:
+                self._hot[j] = freeze(self._hot[j])
+        if move:
+            self._move(move)
+        self._sealed = n
+
+    def _write(self, events) -> list:
+        """Append events to the file as JSON lines; their positions."""
         import tempfile
         if self._file is None:
             self._file = tempfile.TemporaryFile()
-        f = self._file
-        f.seek(self._end)
-        chunk = []
-        for x in self._hot[:n]:
+        at, chunk, end = [], [], self._end
+        for e in events:
+            b = _json.dumps(e, separators=(",", ":")).encode() + b"\n"
+            at.append(end)
+            end += len(b)
+            chunk.append(b)
+        self._file.seek(self._end)
+        self._file.write(b"".join(chunk))
+        self._end = end
+        return at
+
+    def _move(self, n):
+        """Move the oldest n events in memory to the file (open ones stay as dicts, under their numbers)."""
+        out, nc = [], len(self._offs)
+        for j, x in enumerate(self._hot[:n]):
             k = self._code.get(x["kind"])
             if k is None:
                 k = self._code[x["kind"]] = len(self._names)
                 self._names.append(x["kind"])
             self._kind.append(k)
-            if x["kind"] in self.KEEP:
-                self._keep[len(self._offs)] = x
-                self._offs.append(-1)
+            if nc + j in self._open:
+                self._keep[nc + j] = x
             else:
-                b = _json.dumps(x, separators=(",", ":")).encode() + b"\n"
-                self._offs.append(self._end)
-                self._end += len(b)
-                chunk.append(b)
-        f.write(b"".join(chunk))
+                out.append(x)
+        at = iter(self._write(out))
+        for j in range(n):
+            self._offs.append(-1 if nc + j in self._open else next(at))
         del self._hot[:n]
 
-    def append(self, e: dict):
-        self._hot.append(e)
-        if len(self._hot) > self.BATCH:
-            self._freeze(len(self._hot) - self.HOT)
-
-    def pop(self):
-        return self._hot.pop()
-
-    def _cold(self, i):
+    # ------------------------------------------------------------- reading
+    def _cold(self, i, view=True):
         off = self._offs[i]
         if off < 0:
             return self._keep[i]
         f = self._file
         f.seek(off)
-        return _json.loads(f.readline())
+        return frozen.loads(f.readline()) if view else _json.loads(f.readline())
 
     def __getitem__(self, i):
         if isinstance(i, slice):
@@ -374,17 +427,16 @@ class EventStore:
         return self._cold(i)
 
     def __iter__(self):
-        pos = 0
-        f = self._file
-        for i in range(len(self._offs)):
-            off = self._offs[i]
-            if off < 0:
-                yield self._keep[i]
-                continue
-            f.seek(pos)                     # (seek each time: the caller may read other events in between)
-            line = f.readline()
-            pos += len(line)
-            yield _json.loads(line)
+        return self._each(True)
+
+    def plain(self):
+        """Every event in order for a reader that only writes it out (persist): the stored ones as plain dicts, without
+        the cost of a read-only view. Changing one changes nothing in the record."""
+        return self._each(False)
+
+    def _each(self, view):
+        for i in range(len(self._offs)):    # (each read seeks: the caller may read other events in between)
+            yield self._cold(i, view)
         yield from list(self._hot)
 
     def ids_of(self, kinds) -> np.ndarray:
@@ -422,6 +474,12 @@ class EventStore:
                 self._file.close()
         except Exception:
             pass
+
+
+def open_outbreaks(hazards) -> set:
+    """Numbers of the events that active hazards still update (sim/hazards.outbreaks). M4a's named diseases write one
+    finished outbreak event a year, so theirs are never open."""
+    return {int(h["event"]) for h in hazards if h.get("kind") == "outbreak"}
 
 
 class World:
@@ -519,6 +577,10 @@ class World:
                             "band": int(band), "person": int(person),
                             "causes": causes or [], "data": data})
         return eid
+
+    def seal_events(self):
+        """The end of a step (engine.step): its events become read-only, but for outbreaks still spreading."""
+        self.events.seal(open_outbreaks(self.hazards))
 
     # ----------------------------------------------------------------- bands
     def new_band(self, cell: int, parent: int = -1, leader: int = -1) -> Band:

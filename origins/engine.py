@@ -50,7 +50,9 @@ def step(w, ticks: int = 1):
         if not w.living_bands():
             if not w.events or w.events[-1]["kind"] != "extinction":
                 w.event("extinction", causes=[{"note": "no living bands remain"}])
+            w.seal_events()
             break
+        w.seal_events()                   # the step's events can no longer change (HISTORY_STORE_CONTRACT.md, G2)
 
 
 def extinct(w) -> bool:
