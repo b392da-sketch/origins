@@ -1763,3 +1763,16 @@ The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing
 Review request 059.
 
 **History store, piece 1: review 059 closed by Ben's decision (26 December 2026),** at `a3f5e00`. Findings 1–4, 6 and 7 were resolved in Codex's rechecks. Finding 5 (the lock) was closed without Codex's final recheck, which was blocked on its side; the last lock changes have Claude's checks only (`reviews/responses/059-history-store-piece-1-claude.md`). Next is piece 2, sealing at tick boundaries.
+
+**History store, piece 2 built (26 December 2026): events are sealed only at the end of a step** (contract G2; branch `wip-seal`, code `5a6906f`; review request 060).
+- **The fault it removes.** `EventStore.append` moved events to disk by count, in the middle of a step, and an update to an event it had just moved was silently lost. With the limits forced to zero, the old code could not finish a history at all (it failed taking back a raid). The new code gives the same history to the bit as one with unlimited memory.
+- **What changed.** `engine.step` seals the step's events at its end. Sealed events are read-only through every reader. Outbreaks stay writable only while an active hazard names them, then are sealed and leave memory. Before, every outbreak event stayed in memory for good, M4a's yearly ones included.
+- **Six functions write into events after making them** (`tests/test_sealing.py::WriteSites` lists them and fails if one is added).
+- **Found on the way:**
+  - the first version built read-only views of events it was about to write to disk, which made loading 400,000 events take 8.5 s against 5.9 s. Fixed before any measurement was kept: 5.6 s;
+  - one old test edited an old event in place to show that the history hash notices. It now does so behind the store's back.
+- **Local checks:**
+  - a gate slice (planet 1, seed 2, 2,100 years) run by the gate's worker with the old and the new code gives the same record in all 97 parts compared. The two others are the run time and the hashes of companion files, which carry a time stamp; their contents are identical. The slice had no disease rows, so it does not cover diseases;
+  - reader times on 400,000 synthetic events, old and new: random old reads 6.7 and 8.5 µs each, backward scan 3.6 and 4.2 µs, reading all 3.9 and 5.1 µs. Writing and sealing cost 5.2 and 15.8 µs an event; at a few thousand events a year that is well under 0.1 s a simulated year.
+- **Hosted checks:** the whole suite passes on Python 3.10 and 3.13 (run 51907252300). Benchmark (run 51907254521): RESULTS PENDING; the year-9,103 fixture's four runs equal the frozen baseline.
+- **Unexpected-behaviour log:** nothing new.
