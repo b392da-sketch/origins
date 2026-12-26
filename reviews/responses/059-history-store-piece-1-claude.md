@@ -142,3 +142,7 @@ The in-process sweep (21 points in `_lock`, retry from another thread): the othe
 - A probe I wrote is not an independent review, so Codex's recheck is still wanted when Codex is available.
 
 65 tests and 11 subtests pass on Python 3.13 and 3.10, on a fresh checkout of the commit.
+
+## Closed by Ben's decision (26 December 2026)
+
+Ben: "consider the review passed". Review 059 is closed on his decision, at `a3f5e00`. **Codex did not give the final sign-off:** its last review (`af4a53e`, of `6c95b59`) left finding 5 open, and its sixth recheck was blocked on its side. So the changes after `6c95b59` (`9917734` and `a3f5e00`: ownership across threads and forks, and the recoverable in-process lock) have been checked only by Claude's own tests and probes. The limits listed in the previous section still stand. A later Codex review that touches `origins/store.py` should include them.

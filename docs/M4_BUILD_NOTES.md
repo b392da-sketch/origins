@@ -1761,3 +1761,5 @@ The simulation code is unchanged since the gate's `cf83d2f`. The baseline timing
 - three tests were wrong, not the store: an arithmetic slip, a replacement that matched nothing, and a reversal of identical bytes.
 
 Review request 059.
+
+**History store, piece 1: review 059 closed by Ben's decision (26 December 2026),** at `a3f5e00`. Findings 1–4, 6 and 7 were resolved in Codex's rechecks. Finding 5 (the lock) was closed without Codex's final recheck, which was blocked on its side; the last lock changes have Claude's checks only (`reviews/responses/059-history-store-piece-1-claude.md`). Next is piece 2, sealing at tick boundaries.
