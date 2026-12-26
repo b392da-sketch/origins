@@ -364,12 +364,13 @@ class EventStore:
         self._open |= {i for i in open_ids if self._sealed <= i < n}
         move = len(self._hot) - self.HOT if len(self._hot) > self.BATCH else 0
         nc = len(self._offs)
-        for j in range(max(self._sealed - nc, move), len(self._hot)):    # (those moving out need no view in memory)
-            if nc + j not in self._open:
-                self._hot[j] = freeze(self._hot[j])
+        if not partial:                      # (events moving out need no view in memory, nor those of a record still
+            for j in range(max(self._sealed - nc, move), len(self._hot)):       # being read, which mostly will too)
+                if nc + j not in self._open:
+                    self._hot[j] = freeze(self._hot[j])
         if move:
             self._move(move)
-        self._sealed = n
+        self._sealed = len(self._offs) if partial else n
 
     def _write(self, events) -> list:
         """Append events to the file as JSON lines; their positions."""

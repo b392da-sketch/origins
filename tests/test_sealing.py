@@ -138,6 +138,25 @@ class Sealing(unittest.TestCase):
         with self.assertRaises(SealedError):
             s.seal({1})                                                     # a sealed event cannot be reopened
 
+    def test_a_saved_record_is_read_sealed(self):
+        """Read in several batches, with open events in the earlier and later ones."""
+        rows = [ev(i, "outbreak" if i % 9 == 1 else "flood") for i in range(40)]
+        with limits(3, 7):
+            s = EventStore((copy.deepcopy(e) for e in rows), {1, 10, 37})
+            self.assertEqual(s._sealed, 40)
+            self.assertGreater(len(s._offs), 30)
+            for i in range(40):
+                if i in (1, 10, 37):
+                    s[i]["data"]["cells"] = i
+                else:
+                    with self.assertRaises(SealedError):
+                        s[i]["data"]["cells"] = i
+            s.seal()
+        want = [e | {"data": e["data"] | {"cells": i}} if i in (1, 10, 37) else e for i, e in enumerate(rows)]
+        self.assertEqual(list(s), want)
+        with self.assertRaises(SealedError):
+            EventStore(rows, {40})
+
     def test_an_event_that_does_not_exist_cannot_be_open(self):
         with self.assertRaises(SealedError):
             self.store().seal({1, 4, 6})
