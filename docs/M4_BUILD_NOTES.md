@@ -1764,7 +1764,7 @@ Review request 059.
 
 **History store, piece 1: review 059 closed by Ben's decision (26 December 2026),** at `a3f5e00`. Findings 1–4, 6 and 7 were resolved in Codex's rechecks. Finding 5 (the lock) was closed without Codex's final recheck, which was blocked on its side; the last lock changes have Claude's checks only (`reviews/responses/059-history-store-piece-1-claude.md`). Next is piece 2, sealing at tick boundaries.
 
-**History store, piece 2 built (26 December 2026): events are sealed only at the end of a step** (contract G2; branch `wip-seal`, code `5a6906f`; review request 060).
+**History store, piece 2 built (26 December 2026): events are sealed only at the end of a step** (contract G2; code `5a6906f`; review request 060).
 - **The fault it removes.** `EventStore.append` moved events to disk by count, in the middle of a step, and an update to an event it had just moved was silently lost. With the limits forced to zero, the old code could not finish a history at all (it failed taking back a raid). The new code gives the same history to the bit as one with unlimited memory.
 - **What changed.** `engine.step` seals the step's events at its end. Sealed events are read-only through every reader. Outbreaks stay writable only while an active hazard names them, then are sealed and leave memory. Before, every outbreak event stayed in memory for good, M4a's yearly ones included.
 - **Six functions write into events after making them** (`tests/test_sealing.py::WriteSites` lists them and fails if one is added).
@@ -1774,5 +1774,14 @@ Review request 059.
 - **Local checks:**
   - a gate slice (planet 1, seed 2, 2,100 years) run by the gate's worker with the old and the new code gives the same record in all 97 parts compared. The two others are the run time and the hashes of companion files, which carry a time stamp; their contents are identical. The slice had no disease rows, so it does not cover diseases;
   - reader times on 400,000 synthetic events, old and new: random old reads 6.7 and 8.5 µs each, backward scan 3.6 and 4.2 µs, reading all 3.9 and 5.1 µs. Writing and sealing cost 5.2 and 15.8 µs an event; at a few thousand events a year that is well under 0.1 s a simulated year.
-- **Hosted checks:** the whole suite passes on Python 3.10 and 3.13 (run 51907252300). Benchmark (run 51907254521): RESULTS PENDING; the year-9,103 fixture's four runs equal the frozen baseline.
+- **Hosted checks:** the whole suite passes on Python 3.10 and 3.13 (run 51907252300). Benchmark (run 51907254521): all twelve runs of the three fixtures (years 9,103, 11,191 and 13,643; up to 43.4 million events) end in the frozen baseline's states: digest, probe, complete history and explanations.
+- **Speed: no gain was expected, and none is claimed.** The medians (36.1, 79.3 and 80.3 s a simulated year; 47.9, 56.3 and 64.5 in the baseline) mostly show which processors the runners had, not the code. The only pairs of timed runs on the same processor:
+
+  | Fixture | Processor | Baseline, s a year | Piece 2, s a year | Restore, s | Save, s |
+  |---|---|---|---|---|---|
+  | 9,103 | EPYC 7763 | 47.9 | 49.6 | 192 and 185 | 279 and 282 |
+  | 13,643 | Xeon 6975P-C | 60.0, 64.5 | 67.0 | 823, 870 and 780 | 951, 984 and 956 |
+
+  Both single runs are slower (3.5%, and 7.6% against the pair's mean), but in the year-13,643 profile sealing takes 0.22 s a simulated year in all, and the two local gate slices, run side by side, took 875 s with the old code and 868 s with the new. A slowdown of a few per cent is neither shown nor ruled out.
+- **A weakness of the benchmark:** its medians and its growth figure mix processors that differ by a third or more. This run's growth of +2.6% over 5,000 years ("meets") is such an artefact and must not be read as the target met. Before step 3's speed work, the summary should compare runs on the same processor only (proposed to Ben).
 - **Unexpected-behaviour log:** nothing new.
